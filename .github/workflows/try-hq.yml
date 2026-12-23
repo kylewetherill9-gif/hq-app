@@ -1,4 +1,4 @@
-# Installs HQ on a clean Windows PC the way a new person does, and tries it for real. A Mac runs the same tries.
+# Installs HQ on a clean Windows PC the way a new person does, and tries it for real. A Mac runs the same tries when asked.
 name: Try HQ
 concurrency: # a newer push takes the place of the test that is running
   group: try-hq-${{ github.ref }}
@@ -83,9 +83,13 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File install.ps1 -Editing
       - name: Real speech and a real beat
         run: node app/hq/test/speech.mjs
+  # GitHub often has no Mac with an Apple chip free, and then calls the whole run failed. So this one only runs when asked for:
+  # with the Run workflow button, or by a commit with [apple chip] in its message. On any Mac of your own, test/everything.mjs
+  # tries the same things.
   mac:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apple chip]')
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: app/hq
@@ -94,8 +98,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: brew install ffmpeg
       - run: node test/demo-config.mjs
+      - run: bash ../../install.sh --tools
       - run: npm ci --no-audit --no-fund && npm run check && npm run build
       - run: npm test
       - run: node test/everything.mjs

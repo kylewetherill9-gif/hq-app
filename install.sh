@@ -16,6 +16,15 @@ export PATH
 ok() { printf '  ✓ %s\n' "$1"; }
 no() { printf '  ✗ %s\n' "$1"; MISSING=1; }
 
+# Homebrew's plain ffmpeg can't write words on a video, steady it or set its colors: that is all in ffmpeg-full. HQ takes the
+# one in ~/.local/bin first, so that is the one to look at.
+full_ffmpeg() {
+  local f p parts
+  f="$(PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" command -v ffmpeg)" && PATH="$HOME/.local/bin:$PATH" command -v ffprobe >/dev/null || return 1
+  parts="$("$f" -hide_banner -filters 2>/dev/null)"
+  for p in ass vidstabtransform zscale; do case "$parts" in *" $p "*) ;; *) return 1 ;; esac; done
+}
+
 check() {
   MISSING=0
   echo "Checking this Mac"
@@ -24,7 +33,7 @@ check() {
   if command -v brew >/dev/null 2>&1; then ok "Homebrew"; else HAVE_BREW=0; fi
   NODE_MAJOR="$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/')"
   [ -n "$NODE_MAJOR" ] && [ "$NODE_MAJOR" -ge 24 ] && ok "Node $(node -v)" || no "Node 24 or newer (bash install.sh --tools)"
-  command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 && ok "ffmpeg" || no "ffmpeg (bash install.sh --tools)"
+  full_ffmpeg && ok "ffmpeg" || no "ffmpeg, with the parts for words on videos (bash install.sh --tools)"
   command -v python3 >/dev/null 2>&1 && ok "Python 3" || no "Python 3 (comes with the Xcode tools)"
   command -v swiftc >/dev/null 2>&1 && ok "Swift (builds the Mac window)" || no "Swift (comes with the Xcode tools)"
   # Homebrew is only needed to install what is missing.
@@ -40,7 +49,7 @@ case "${1:-}" in
     command -v brew >/dev/null 2>&1 || { echo "Homebrew is missing: see SETUP.md step 2"; exit 3; }
     NODE_MAJOR="$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/')"
     if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 24 ]; then brew install node@24 && brew link --overwrite --force node@24 || true; fi
-    command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+    full_ffmpeg || { brew install ffmpeg-full && brew link --overwrite --force ffmpeg-full; }
     command -v yt-dlp >/dev/null 2>&1 || brew install yt-dlp   # plays swipe-file reels inside HQ (optional)
     check; exit $? ;;
 esac
