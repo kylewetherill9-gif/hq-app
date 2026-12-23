@@ -6,6 +6,7 @@ concurrency: # a newer push takes the place of the test that is running
 on:
   push:
     branches: [main, windows]
+    paths-ignore: ['**.md'] # words alone need no new try
   workflow_dispatch:
 permissions:
   contents: read

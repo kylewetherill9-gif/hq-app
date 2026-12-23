@@ -31,7 +31,7 @@ Optional, and each has its own cost: Cook (posts for you) and Treg (finds the tr
 3. **Open the folder in Claude Code.** In the Claude app, click **Code** at the top, then pick the `HQ` folder.
 4. **Paste this one sentence** and press Enter:
 
-   > Install HQ from https://github.com/kylewetherill9-gif/hq-app into this folder and set it up for me. Follow SETUP.md step by step.
+   > Install HQ from the windows branch of https://github.com/kylewetherill9-gif/hq-app into this folder (git clone -b windows), then follow SETUP.md step by step to set it up for me.
 
 5. **Answer Claude's questions**, one at a time. When it asks you to do something (like click **Allow** or **Yes**, or type your Mac password), do it and type `done`.
 

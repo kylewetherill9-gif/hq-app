@@ -23,13 +23,13 @@ You are setting up **HQ**, an app for a Mac or a Windows PC for planning, approv
 3. Check `setup/progress.md`. If it exists, a setup was started before: continue from the first step that isn't ✓.
 
 ## Step 1: Get the files
-1. Run `git clone https://github.com/kylewetherill9-gif/hq-app.git .` in this folder.
+1. Run `git clone -b windows https://github.com/kylewetherill9-gif/hq-app.git .` in this folder.
    - **PC:** no `git`? Tell them: "Windows may ask if an app can make changes. Click **Yes**." Run `winget install --exact --id Git.Git --source winget --accept-package-agreements --accept-source-agreements`, then use `"C:\Program Files\Git\cmd\git.exe"` for this first time.
    - If macOS shows a box asking to install "command line developer tools": tell them, "A box popped up. Click **Install**, then **Agree**. It takes about 5 minutes. Type done when it says it's finished." Then try again.
    - If GitHub asks to sign in (the repo is private and they were invited):
      - Install the GitHub command line (`brew install gh` after step 2; **PC:** `winget install --exact --id GitHub.cli --source winget`), then run `gh auth login --web`.
      - Tell them: "A code will show here and a web page will open. Type the code there and click **Authorize**."
-     - Then `gh repo clone kylewetherill9-gif/hq-app .`
+     - Then `gh repo clone kylewetherill9-gif/hq-app . -- -b windows`
    - If they were sent a zip file instead: ask them to drag the zip into this folder, then unzip it here yourself.
 2. Make `setup/progress.md` and write `✓ 1 files`.
 
