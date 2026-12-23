@@ -10,18 +10,19 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path, { BROWSER, browserArgs, FFMPEG } from './platform.js';
+import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './env.js';
 import { getItem, updateItem, log, usedElsewhere } from './db.js';
 import { probe, UPLOAD_DIR } from './media.js';
+import { convert } from './pictures.js';
 import { removedDir } from './removedbin.js';
 import { goOn, track } from './reelfx.js';
 
 const run = promisify(execFile);
-const chrome = (args, opts) => { goOn(); const p = run(CHROME, args, opts); track(p.child); return p; }; // Stop ends it
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const chrome = (args, opts) => { goOn(); const p = run(BROWSER, args, opts); track(p.child); return p; }; // Stop ends it
 
 const PREVIEWS = path.join(DATA_DIR, 'previews');
 
@@ -75,7 +76,7 @@ export function cardPageFile(p) {
 // A slide drawn before its photo arrived ends in rows of the page's plain background (#111): look at the last rows.
 async function whole(png) {
   try {
-    const { stdout } = await run('ffmpeg', ['-nostdin', '-v', 'error', '-i', png, '-vf', 'crop=iw:6:0:ih-6', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
+    const { stdout } = await run(FFMPEG, ['-nostdin', '-v', 'error', '-i', png, '-vf', 'crop=iw:6:0:ih-6', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
       { encoding: 'buffer', maxBuffer: 1 << 26 });
     if (!stdout.length) return true;
     let flat = 0;
@@ -107,12 +108,12 @@ export async function draw(m, edit, png) {
   const plain = /<html[^>]*data-plain/.test(fs.readFileSync(path.join(dir, `${name}.html`), 'utf8').slice(0, 300));
   // From the file, like the build script: over http a big photo can still be arriving when Chrome takes the picture,
   // and the slide can come out with a black strip at the bottom. Checked, and retried.
-  const url = `file://${encodeURI(path.join(dir, `${name}.html`))}?o=${encodeURIComponent(JSON.stringify(edit || {}))}`;
+  const url = `${pathToFileURL(path.join(dir, `${name}.html`)).href}?o=${encodeURIComponent(JSON.stringify(edit || {}))}`;
   // Once in a while Chrome takes the picture before it finished drawing (a black strip, a missing footer). The same page
   // always gives the same file, so a slide counts as drawn when two pictures match; one that never does keeps the old check.
   const seen = new Set();
   for (let tries = 1; ; tries++) {
-    await chrome(['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
+    await chrome([...browserArgs(png), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
       '--virtual-time-budget=10000', '--allow-file-access-from-files', `--screenshot=${png}`, url], { timeout: 120e3 });
     const sum = crypto.createHash('md5').update(fs.readFileSync(png)).digest('hex'), same = seen.has(sum);
     seen.add(sum);
@@ -130,7 +131,7 @@ async function redraw(m, edit, tmp, tag, ready) {
   if (!ready) await draw(m, edit, png);
   const ext = path.extname(m.path).toLowerCase();
   let fresh = png;
-  if (ext === '.jpg' || ext === '.jpeg') { fresh = path.join(tmp, `${tag}.jpg`); await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', png, '--out', fresh]); }
+  if (ext === '.jpg' || ext === '.jpeg') { fresh = path.join(tmp, `${tag}.jpg`); await convert(png, fresh); }
   const bin = removedDir(path.dirname(m.path));
   fs.mkdirSync(bin, { recursive: true });
   const was = path.join(bin, `${name} ${stamp}${ext}`);
@@ -151,7 +152,7 @@ async function toDrive(item, n, file, ext, png, stamp) {
   fs.mkdirSync(b, { recursive: true });
   fs.renameSync(dst, path.join(b, `${n + 1} ${stamp}${path.extname(dst)}`));
   if (path.extname(dst).toLowerCase() === ext.replace('.jpeg', '.jpg')) fs.copyFileSync(file, dst);
-  else await run('sips', ['-s', 'format', path.extname(dst) === '.png' ? 'png' : 'jpeg', png, '--out', dst]);
+  else await convert(png, dst);
   return dst;
 }
 
@@ -245,7 +246,7 @@ export async function slidePhoto(id, index, name, body) {
     const raw = path.join(tmp, `in${(path.extname(name || '').match(/^\.(jpe?g|png|heic|webp|tiff?)$/i) || ['.jpg'])[0].toLowerCase()}`);
     fs.writeFileSync(raw, body);
     const file = `photo-${nameOf(old)}-${Date.now()}.jpg`;
-    try { await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', '-Z', '2700', raw, '--out', path.join(pagesOf(old), file)]); }
+    try { await convert(raw, path.join(pagesOf(old), file), { max: 2700 }); }
     catch { return { error: 'That file isn’t a picture HQ can open. Use a JPG, PNG or HEIC' }; }
     const next = JSON.stringify({ ...S, photo: { ...S.photo, file } }).replace(/</g, '\\u003c');
     fs.writeFileSync(page, html.replace(/window\.SLIDE = \{.*\};<\/script>/, () => `window.SLIDE = ${next};</script>`));
@@ -258,7 +259,7 @@ export async function slidePhoto(id, index, name, body) {
         await draw(old, {}, png);
         fs.mkdirSync(bin, { recursive: true });
         start = path.join(bin, `${nameOf(old)} start ${Date.now()}${ext}`);
-        if (ext === '.jpg' || ext === '.jpeg') await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', png, '--out', start]); else fs.copyFileSync(png, start);
+        if (ext === '.jpg' || ext === '.jpeg') await convert(png, start); else fs.copyFileSync(png, start);
       }
       ({ info } = await redraw(old, edit, tmp, 'photo'));
     } catch (e) { fs.writeFileSync(page, html); throw e; } // the slide stays as it was

@@ -8,9 +8,9 @@
 // Answers are kept a while in ~/Library/Caches, so going back to one is instant and spends nothing.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
+import path, { TOOL_PATH, python } from './platform.js';
 import { spawn } from 'node:child_process';
-import { REPO } from './env.js';
+import { REPO, DATA_DIR } from './env.js';
 import { getSetting, setSetting, changed } from './db.js';
 import * as IG from './instagram.js';
 import { fileKey, open as openSwipe, swipeBoard } from './swipe.js';
@@ -172,7 +172,7 @@ const pulls = new Set(); // accounts being pulled for the first time
 const cell = (v) => s(v, 140).replace(/<!--|-->/g, '').replace(/[|\r\n]+/g, ' ').trim();
 const write = (text) => { const tmp = `${WATCHLIST}.${process.pid}.tmp`; fs.writeFileSync(tmp, text); fs.renameSync(tmp, WATCHLIST); };
 const py = (...args) => new Promise((ok) => {
-  const p = spawn('/usr/bin/env', ['python3', ...args], { cwd: REPO, stdio: 'ignore', env: { ...process.env, PATH: `${process.env.HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin` } });
+  const p = spawn(python(DATA_DIR), args, { cwd: REPO, stdio: 'ignore', env: { ...process.env, PATH: TOOL_PATH } });
   p.on('exit', (c) => ok(c === 0)); p.on('error', () => ok(false));
 });
 

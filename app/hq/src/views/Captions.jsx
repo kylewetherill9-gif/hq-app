@@ -8,6 +8,7 @@ import { PLATFORM, countFor } from '../lib/platforms.js';
 import { KINDS } from '../lib/meta.js';
 import { accountsOf, useStudio, JobState, ResultCard, tagsOf } from '../components/Studio.jsx';
 import SpaceSwitch, { useSpace, spaceLabel } from '../components/SpaceSwitch.jsx';
+import { keys } from '../lib/keys.js';
 
 const when = (iso) => `${new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeLabel(iso)}`;
 const list = (xs) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
@@ -105,7 +106,7 @@ function One({ item, clients, reload, n, of, done, onBack, onSkip, onOpen, onRea
           </ResultCard>
         )}
         <div className="cr-acts">
-          <button className="btn primary" onClick={finish} title="Looks good  ⌘↩"><Icon name="Check" size={16} />{done ? 'Still good' : 'Looks good'}</button>
+          <button className="btn primary" onClick={finish} title={keys('Looks good  ⌘↩')}><Icon name="Check" size={16} />{done ? 'Still good' : 'Looks good'}</button>
           <button className="btn" onClick={onSkip}>Skip</button>
           <span className="grow" />
           {st.claudeOk && !cj.result?.text && <button className="btn ghost" onClick={() => st.assist('caption')} disabled={cj.running}><Icon name="Sparkles" size={16} />Another version</button>}

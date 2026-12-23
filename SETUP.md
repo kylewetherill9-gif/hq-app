@@ -1,19 +1,22 @@
 # SETUP.md: how to set up HQ for a new person (instructions for Claude Code or Codex)
 
-You are setting up **HQ**, a Mac app for planning, approving and posting social media content, for the person you are talking to. They may have never used Terminal. Follow these steps in order. Keep `setup/progress.md` up to date as you go, one line per step with ✓ or what is left, so a new chat can pick up where you stopped.
+You are setting up **HQ**, an app for a Mac or a Windows PC for planning, approving and posting social media content, for the person you are talking to. They may have never used Terminal or PowerShell. Follow these steps in order. Keep `setup/progress.md` up to date as you go, one line per step with ✓ or what is left, so a new chat can pick up where you stopped.
+
+**On a Windows PC** most steps are the same. Where they differ, the step has a line that starts with **PC:**. Follow that line and skip the Mac one. Each `powershell …` command works from PowerShell and from Git Bash; run it in the HQ folder.
 
 ## How to talk to them (the most important part)
 - **Explain like they are 8 years old.** Short sentences. No jargon. If you must use a word like "token", say what it is in the same sentence ("a long password Instagram gives the app").
 - **One step at a time.** Give one thing to do, then stop and wait for them to type `done`. Never give a list of 5 things to do at once.
 - **One question at a time**, always with a suggested answer they can accept by typing `yes`.
-- **You run every command yourself.** Never ask them to type commands, except the one Homebrew line in step 2, which needs their Mac password.
+- **You run every command yourself.** Never ask them to type commands, except the one Homebrew line in step 2, which needs their Mac password (on a PC there is none).
 - **Never show raw errors.** If something fails, fix it yourself or say in one plain sentence what happened and what you'll try next.
 - **Never ask them to paste a password, token or API key into this chat.** Tokens go into the HQ app's Connect screen or straight into a file you open for them (`app/hq/.env`), never into chat.
 - **Anything with money** (Treg credit, a paid plan) is their click, not yours. Tell them where to click and how much it costs.
 - If a website looks different from what this guide says, look up its current help page and adapt. Don't make them guess.
 
 ## Step 0: Where are we?
-1. Check you're running on a Mac (`uname -s` says `Darwin`) and macOS 13 or newer (`sw_vers -productVersion`). If not, stop and say kindly: "HQ only works on a Mac right now."
+1. Check the computer: a Mac (`uname -s` says `Darwin`) on macOS 13 or newer (`sw_vers -productVersion`), or a Windows PC with Windows 10 version 1809 or newer. Anything else: stop and say kindly: "HQ only works on a Mac or a Windows PC right now."
+   - **PC:** look at where this folder is. Inside `OneDrive` (the Desktop and Documents often are)? Then OneDrive would copy thousands of HQ's files to the cloud. Say: "Let's put HQ in a better spot. I'll make a folder called HQ in your user folder. Open that one in Claude Code and paste the same sentence again." Make `%USERPROFILE%\HQ` and stop there.
 2. Check if this folder already has HQ in it (`SETUP.md` and `app/hq/` exist here).
    - If yes: skip to step 2.
    - If the folder is empty: get the files, as in step 1.
@@ -21,15 +24,23 @@ You are setting up **HQ**, a Mac app for planning, approving and posting social 
 
 ## Step 1: Get the files
 1. Run `git clone https://github.com/kylewetherill9-gif/hq-app.git .` in this folder.
+   - **PC:** no `git`? Tell them: "Windows may ask if an app can make changes. Click **Yes**." Run `winget install --exact --id Git.Git --source winget --accept-package-agreements --accept-source-agreements`, then use `"C:\Program Files\Git\cmd\git.exe"` for this first time.
    - If macOS shows a box asking to install "command line developer tools": tell them, "A box popped up. Click **Install**, then **Agree**. It takes about 5 minutes. Type done when it says it's finished." Then try again.
    - If GitHub asks to sign in (the repo is private and they were invited):
-     - Install the GitHub command line (`brew install gh` after step 2), then run `gh auth login --web`.
+     - Install the GitHub command line (`brew install gh` after step 2; **PC:** `winget install --exact --id GitHub.cli --source winget`), then run `gh auth login --web`.
      - Tell them: "A code will show here and a web page will open. Type the code there and click **Authorize**."
      - Then `gh repo clone kylewetherill9-gif/hq-app .`
    - If they were sent a zip file instead: ask them to drag the zip into this folder, then unzip it here yourself.
 2. Make `setup/progress.md` and write `✓ 1 files`.
 
-## Step 2: Mac tools
+## Step 2: The tools HQ needs
+**PC:** HQ needs Node 24, ffmpeg, uv (which brings Python) and Chrome or Edge. Do this and go on to step 3:
+1. Run `powershell -ExecutionPolicy Bypass -File install.ps1 -Check`. It prints what's missing.
+2. Something missing? Tell them: "I'm going to install a few helper apps. Windows may ask if an app can make changes. Click **Yes**. It takes about 5 minutes." Then run `powershell -ExecutionPolicy Bypass -File install.ps1 -Tools`. It uses winget, Windows' own installer, and agrees to those apps' terms for them.
+3. It says **winget** is missing? "Open the **Microsoft Store**, search for **App Installer** and click **Get** or **Update**. Type done." Then run it again, until no line says MISSING.
+
+**Mac:**
+
 HQ needs: the Xcode command line tools, Homebrew, Node 24, ffmpeg, git and Python 3 (and yt-dlp, which plays swipe-file reels inside HQ).
 
 1. Run `bash install.sh --check`. It prints what's missing.
@@ -44,7 +55,7 @@ HQ needs: the Xcode command line tools, Homebrew, Node 24, ffmpeg, git and Pytho
 ## Step 3: Get to know them (one question at a time)
 Ask these one by one. Give a suggested answer each time. Save every answer in `setup/answers.md`, which never gets committed.
 
-1. **"What should we call your app?"** Suggest "<first name> HQ". The Dock icon will be its first letter.
+1. **"What should we call your app?"** Suggest "<first name> HQ". The app's icon will be its first letter.
 2. **"What's your name, and the email and phone you want on the plans you show clients?"** Phone is optional.
 3. **"What's your own business called, and its Instagram handle?"** This is the "house" account, your own posts.
 4. **"Do you make content for clients, or only for your own brands?"**
@@ -61,7 +72,7 @@ Ask these one by one. Give a suggested answer each time. Save every answer in `s
 6. **"What is your niche, the kind of people you make content for?"** For example: "home bakers", "DJs and electronic music fans", "real estate agents in Denver". The swipe file uses this.
 7. **"Where do your videos and photos live?"**
    - Suggest: "I'll make a folder called **HQ Content** in your home folder."
-   - If they use Google Drive, use their Drive folder: the path under `~/Library/CloudStorage/GoogleDrive-…/My Drive`. Check that it exists.
+   - If they use Google Drive, use their Drive folder: the path under `~/Library/CloudStorage/GoogleDrive-…/My Drive` (**PC:** usually `G:/My Drive`). Check that it exists.
 8. **"Do you already use Cook to schedule posts?"** Yes, or no / not sure. This decides step 8.
 
 Write `✓ 3 answers` in progress.md.
@@ -70,11 +81,11 @@ Write `✓ 3 answers` in progress.md.
 1. Copy `hq.config.example.json` to `hq.config.json` and fill it in from the answers:
    - `appName`.
    - `appId`: the app name in lowercase letters only, e.g. "samhq".
-   - `port`: 4848 unless something else uses it; check with `lsof -i :4848`.
+   - `port`: 4848 unless something else uses it; check with `lsof -i :4848` (**PC:** `netstat -ano | findstr :4848`).
    - `owner`, `house`: `slug` is the business name in lowercase with dashes, `name`, and `handle` without the @.
    - `niche`.
    - `clientsLabel`: "Spaces" (or "Clients", if clients are all they have).
-   - `contentRoot`.
+   - `contentRoot`. **PC:** write it with forward slashes, like `C:/Users/Sam/HQ Content`. Backslashes break the file.
    - Leave `features` as it is (Home, Pipeline, Planner, Scripts, Inbox, Insights and Trending on, the rest off).
 2. Make the folders under `contentRoot`: `My Posts/`, `Clients/<each client or brand name>/01 Weekly/`, and `Internal (not shared)/Clients/`.
 3. Make each client's folder in this repo:
@@ -91,10 +102,12 @@ Write `✓ 3 answers` in progress.md.
    - starts the HQ server in the background, at login too;
    - puts the icon in the Dock;
    - adds the `hq` command.
+
+   **PC:** run `powershell -ExecutionPolicy Bypass -File install.ps1`. It does the same, except that HQ opens in a Chrome or Edge window of its own, its icon goes on the Desktop and in the Start menu, and the server starts from the Startup folder. The `hq` command works in windows opened after this; until then use `node app/hq/bin/hq.mjs`.
 2. If macOS asks "<App name> would like to access files in your Documents/Desktop/Google Drive", tell them to click **Allow**.
-3. Open the app (`open -a "<App name>"`) and ask them: "Do you see your app with your name in the top left? Type yes."
+3. Open the app (`open -a "<App name>"`; **PC:** it opens by itself) and ask them: "Do you see your app with your name in the top left? Type yes."
 4. Run `hq status` to check it answers.
-5. **The editing tools.** Run `bash install.sh --editing` in the background and carry on with the next step while it downloads (about 500 MB, no password). They write captions from what is said, let you edit a video by asking (Edit with Claude), and take out wind and noise. Everything stays on their Mac. If it says Google Chrome is missing, tell them HQ needs it to draw slides: "Go to **https://www.google.com/chrome**, download it and open it once. Type done."
+5. **The editing tools.** Run `bash install.sh --editing` (**PC:** `powershell -ExecutionPolicy Bypass -File install.ps1 -Editing`) in the background and carry on with the next step while it downloads (about 500 MB, no password). They write captions from what is said, let you edit a video by asking (Edit with Claude), and take out wind and noise. Everything stays on their computer. If it says Google Chrome is missing, tell them HQ needs it to draw slides: "Go to **https://www.google.com/chrome**, download it and open it once. Type done."
 6. Write `✓ 5 app`.
 
 ## Step 6: Trending (the most important part)
@@ -108,8 +121,8 @@ Every night, the swipe file reads the newest posts of the accounts they watch in
    - Tell them: "Go to **https://treg.to**, make a free account, and add $10 of credit. Type done when you're signed in."
    - Install the Treg command line as treg.to's current instructions say, and sign in with `treg login`. That opens a browser: they click Approve.
    - Check with `treg balance`.
-3. **The first pull.** Run `bash scripts/swipe/daily.sh`, then `hq restart`. Open Trending in HQ and ask them: "Do you see posters? Type yes."
-4. **Every night.** Run `bash scripts/swipe/install-nightly.sh`, so it refreshes at 4:30 am while the Mac is on.
+3. **The first pull.** Run `bash scripts/swipe/daily.sh` (**PC:** `node scripts/swipe/daily.mjs`), then `hq restart`. Open Trending in HQ and ask them: "Do you see posters? Type yes."
+4. **Every night.** Run `bash scripts/swipe/install-nightly.sh` (**PC:** `node app/hq/windows/nightly.mjs on`), so it refreshes at 4:30 am while the computer is on, or when it wakes up after that.
 5. Write `✓ 6 swipe`.
 
 ## Step 7: Instagram inbox (DMs and comments in HQ) and trial reels
@@ -131,7 +144,7 @@ This connects HQ to Instagram through their own Meta app. It's free, and Meta do
 6. **Get the token.**
    - In the app: **API setup with Instagram login** → **Generate access tokens** → **Add account**. They log in to Instagram and click Allow.
    - Then they click **Generate token** and copy it: "a long password for HQ".
-   - Do **not** let them paste it in chat. Open HQ on its Connect screen (`hq` → `open "http://localhost:<port>/#/connect"`, or click the account name at the bottom of the sidebar → Instagram and settings) and tell them: "Paste it in the box and click Connect."
+   - Do **not** let them paste it in chat. Open HQ on its Connect screen (`http://localhost:<port>/#/connect`, or click the account name at the bottom of the sidebar → Instagram and settings) and tell them: "Paste it in the box and click Connect."
    - Each client or brand Instagram account gets its own token, pasted on that client's page in HQ.
 7. **Check it.** The Connect screen shows their handle and follower count, and the Inbox fills within a few minutes.
 8. **Trial reels.** Once connected, HQ's post editor has a **Trial reel** switch. A trial reel goes to people who don't follow them first. Posting from HQ needs step 8.

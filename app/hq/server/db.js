@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import path, { WIN, tidyPath } from './platform.js';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
@@ -247,6 +247,9 @@ export function purgeOldTrash() {
   return db.prepare('SELECT id FROM trash WHERE deleted_at < ?').all(cut).map((r) => purgeTrash(r.id)).filter(Boolean);
 }
 function encode(field, v) {
+  if (WIN && field === 'source_dir') v = tidyPath(v);
+  if (WIN && field === 'media') v = (v || []).map((m) => (m?.path ? { ...m, path: tidyPath(m.path) } : m));
+  if (WIN && field === 'meta' && v) v = { ...v, ...(v.driveFile ? { driveFile: tidyPath(v.driveFile) } : {}), ...(v.driveFolder ? { driveFolder: tidyPath(v.driveFolder) } : {}) };
   if (field === 'media') return JSON.stringify(v || []);
   if (field === 'captions' || field === 'meta') return JSON.stringify(v || {});
   if (typeof v === 'boolean') return v ? 1 : 0;

@@ -4,7 +4,7 @@
 // swipe-file posts with formats, works out which formats are rising, and joins in our own cards (meta.format,
 // meta.look) and, when that screen is on, the style picks.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { REPO } from './env.js';
 import { HOUSE, feature } from './config.js';
 import { listItems, getItem, createItem, updateItem, log } from './db.js';

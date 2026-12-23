@@ -45,7 +45,7 @@ export async function api(path, { method = 'GET', body, headers = {}, words: hel
   return data;
 }
 
-const KEPT = 'HQ can’t reach your Mac right now. Your words are kept here and go in when you’re connected.';
+const KEPT = 'HQ can’t reach your computer right now. Your words are kept here and go in when you’re connected.';
 
 // Live updates: the server pushes a "change" event whenever anything happens (Claude logs work, a sync lands...).
 const subs = new Set();
@@ -109,7 +109,7 @@ async function live(path) {
   // The Mac is known to be out of reach: show what's here at once, and look for it in the background.
   if (isOff()) {
     look();
-    if (old === undefined) throw new NoConnection('This page needs a connection to your Mac.');
+    if (old === undefined) throw new NoConnection('This page needs a connection to your computer.');
     learn(path, old);
     return withWords(path, old);
   }

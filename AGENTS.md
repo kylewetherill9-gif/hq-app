@@ -3,7 +3,7 @@
 **Not set up yet?** If `hq.config.json` doesn't exist, or `setup/progress.md` doesn't end in `✓ done`, follow **SETUP.md** step by step before anything else.
 
 ## What this is
-- **HQ** is the owner's content command center: a Mac app (Dock icon) at http://localhost:<port> (`hq.config.json` → `port`). Code in `app/hq/`.
+- **HQ** is the owner's content command center: an app on their Mac or Windows PC, at http://localhost:<port> (`hq.config.json` → `port`). Code in `app/hq/`. What differs between the two computers is all in `app/hq/server/platform.js` and `app/hq/windows/`: change HQ through those, so it keeps working on both.
 - `hq.config.json` holds the app's name, the owner's own account ("house"), their niche, where their content folder is, and which screens are switched on. Read it at the start of each chat.
 - `clients/<slug>/profile.md` holds one client or brand each: name, platforms, voice, rules. **Read the profile before writing anything for them.** Never reuse one client's voice for another.
 - Content files live in the content folder (`contentRoot`):
@@ -26,4 +26,4 @@
 On by default: **Home**, **Scripts** (talking-video scripts), **Inbox** (Instagram DMs and comments), **Trending** (`#/swipe`: the best posts in their niche), **Pipeline**, **Planner**, **Insights**, plus one tab per client or brand. Others can be switched on in `hq.config.json` → `features`: `edits` (only with the Edits app). Then `hq restart`.
 
 ## Trending (the swipe file)
-`scripts/swipe/daily.sh` runs every night (`scripts/swipe/install-nightly.sh`). It reads the accounts in `swipe/watchlist.md` through Treg and scores each post against that account's usual numbers. When you plan new posts, start from what's rising there: open HQ → Swipe file, or read `swipe/` and `app/hq/data/swipe.db`.
+`scripts/swipe/daily.sh` runs every night (`scripts/swipe/install-nightly.sh`; on a PC `daily.mjs`, switched on with `node app/hq/windows/nightly.mjs on`). It reads the accounts in `swipe/watchlist.md` through Treg and scores each post against that account's usual numbers. When you plan new posts, start from what's rising there: open HQ → Swipe file, or read `swipe/` and `app/hq/data/swipe.db`.

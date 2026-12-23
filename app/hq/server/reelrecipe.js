@@ -8,7 +8,7 @@
 // Clips made with .sh + .ass pairs (hq.config.json "reelWork") are read into a recipe the first time.
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path, { WIN, graph, copyTree } from './platform.js';
 import { spawn } from 'node:child_process';
 import { DATA_DIR } from './env.js';
 import { CONFIG, musicDir } from './config.js';
@@ -55,7 +55,7 @@ export function recipeOf(m) {
   if (!r) { r = fromWork(m); if (r) saveRecipe(m.path, r); }
   if (!r) return flat(m, why);
   const gone = missing(r);
-  return gone ? flat(m, `its raw footage (${path.basename(gone)}) isn’t on this Mac`) : r;
+  return gone ? flat(m, `its raw footage (${path.basename(gone)}) isn’t on this computer`) : r;
 }
 
 // A reel folder: <name>.sh holds the ffmpeg call (-ss start -t length -i "$F/IMG_1234.MOV" per piece), <name>.ass
@@ -769,7 +769,7 @@ function zoomsOf(r) {
 const STUCK = 5 * 60e3; // no new picture for this long: it won't finish
 // What went wrong, in words that help; ffmpeg's last line ("Conversion failed!") never does.
 export const plainError = (err) => {
-  if (/No space left/i.test(err)) return 'This Mac’s disk is full, so the clip couldn’t be saved. Free some space and try again.';
+  if (/No space left/i.test(err)) return 'This computer’s disk is full, so the clip couldn’t be saved. Free some space and try again.';
   if (/moov atom not found|Invalid data found/i.test(err)) return 'One of the clips can’t be read. It may be damaged or only partly downloaded.';
   if (/Permission denied|Operation not permitted/i.test(err)) return 'HQ isn’t allowed to read or save one of the files.';
   const lines = err.trim().split('\n').filter((l) => /error|invalid|fail/i.test(l) && !/^Conversion failed/i.test(l));
@@ -779,7 +779,7 @@ export const plainError = (err) => {
 export async function render(r, out, { onPct = () => {}, onStep = () => {} } = {}) {
   const { w, h } = r.size, total = frames(r.parts) / 30;
   const gone = missing(r);
-  if (gone) throw new Error(`The footage “${path.basename(gone)}” isn’t on this Mac`);
+  if (gone) throw new Error(`The footage “${path.basename(gone)}” isn’t on this computer`);
   if ((r.texts.length || r.caps || r.draw?.length) && !fs.existsSync(FONT_FILE)) throw new Error('The Poppins font is missing from HQ (app/hq/assets/fonts/Poppins-Bold.ttf)');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-reel-'));
   try { await make(); } catch (e) {
@@ -801,7 +801,7 @@ export async function render(r, out, { onPct = () => {}, onStep = () => {} } = {
       r.color.forEach((c, i) => writeCube(path.join(tmp, `color${i}.cube`), c));
       pic.push('scale=in_color_matrix=bt709', 'format=gbrp16le', ...r.color.map((c, i) => `lut3d=color${i}.cube:interp=tetrahedral${c.s != null ? `:enable='gte(t,${c.s})*lt(t,${c.e})'` : ''}`), 'scale=out_color_matrix=bt709:out_range=tv', 'format=yuv420p');
     }
-    if (ass.words || ass.marks) fs.symlinkSync(FONT_DIR, path.join(tmp, 'fonts'));
+    if (ass.words || ass.marks) (WIN ? copyTree : fs.symlinkSync)(FONT_DIR, path.join(tmp, 'fonts')); // a PC lets only an admin make links
     const write = (name, text) => { if (text) { fs.writeFileSync(path.join(tmp, `${name}.ass`), text); pic.push(`ass=${name}.ass:fontsdir=fonts`); } };
     write('marks', ass.marks);
     if (Z.length) {
@@ -836,7 +836,7 @@ export async function render(r, out, { onPct = () => {}, onStep = () => {} } = {
       if (pops.length) { args.push('-f', 'lavfi', '-t', '0.08', '-i', 'aevalsrc=0.6*sin(2*PI*(1400-6000*t)*t)*exp(-60*t):s=48000:c=stereo'); place(`[${next++}:a]volume=0.35`, pops, 'p'); }
       if (whoosh.length) { args.push('-f', 'lavfi', '-t', '0.30', '-i', 'anoisesrc=color=pink:amplitude=0.5:sample_rate=48000,aformat=channel_layouts=stereo'); place(`[${next++}:a]highpass=f=600,lowpass=f=5000,afade=t=in:d=0.18,afade=t=out:st=0.18:d=0.12,volume=0.175`, whoosh, 'w'); }
       if (song) {
-        if (!fs.existsSync(song.file)) throw new Error(`The song “${song.name}” isn’t on this Mac any more`);
+        if (!fs.existsSync(song.file)) throw new Error(`The song “${song.name}” isn’t on this computer any more`);
         args.push('-stream_loop', '-1', '-ss', String(song.at || 0), '-i', song.file);
         f.push(`[${next++}:a:0]atrim=0:${total},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,volume=${song.level},afade=t=in:d=0.3,afade=t=out:st=${r2(Math.max(0, total - 1.2))}:d=1.2${duck ? '[m0];[m0][key]sidechaincompress=threshold=0.05:ratio=3:attack=20:release=400[m]' : '[m]'}`);
         mix.push('[m]');
@@ -844,7 +844,7 @@ export async function render(r, out, { onPct = () => {}, onStep = () => {} } = {
       f.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0:duration=first,alimiter=limit=0.84:level=false[ao]`);
     }
 
-    args.push('-filter_complex', f.join(';'), '-map', '[vo]', '-map', '[ao]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-maxrate', '8M', '-bufsize', '16M',
+    args.push(...graph(f.join(';'), tmp), '-map', '[vo]', '-map', '[ao]', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-maxrate', '8M', '-bufsize', '16M',
       '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', out);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     goOn();

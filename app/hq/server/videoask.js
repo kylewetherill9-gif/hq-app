@@ -3,7 +3,7 @@
 // where it goes quiet, and small frames (one per shot, more in a long one) that Claude can open with Read. Cached in data/videoask/<key>/
 // by file, size and date, so asking again about the same clips is instant. Nothing leaves the Mac.
 import fs from 'node:fs';
-import path from 'node:path';
+import path, { venvPython } from './platform.js';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { DATA_DIR } from './env.js';
@@ -13,7 +13,7 @@ import { streamInfo, track, goOn } from './reelfx.js';
 const HERE = import.meta.dirname;
 const DIR = path.join(DATA_DIR, 'videoask');
 const WHISPER = path.join(DATA_DIR, 'whisper');
-const PY = path.join(WHISPER, 'venv/bin/python');
+const PY = venvPython(path.join(WHISPER, 'venv'));
 const MODEL = path.join(WHISPER, 'base.en');
 const MAX_FRAMES = 20; // per post
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -83,7 +83,7 @@ export async function videoContext(item) {
   if (!vids.length) throw new Error('This post has no video clip');
   const clips = [];
   for (const { m, i } of vids) {
-    if (!m.path || !fs.existsSync(m.path)) throw new Error(`The file for “${m.name}” isn’t on this Mac`);
+    if (!m.path || !fs.existsSync(m.path)) throw new Error(`The file for “${m.name}” isn’t on this computer`);
     if (m.cloud || isDataless(m.path)) throw new Error(`“${m.name}” is still in the cloud: open it once so it downloads, then ask again`);
     const st = fs.statSync(m.path);
     const dir = path.join(DIR, crypto.createHash('sha1').update(`${m.path}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 16));
@@ -107,7 +107,7 @@ export function describeClips(clips) {
   return clips.map((c) => {
     const words = c.segments
       ? c.segments.map((s) => `  ${s.s}-${s.e}s: ${s.words?.length ? s.words.map((w) => `${w[0]}|${w[2]}`).join(' ') : s.t}`).join('\n') || '  (nothing said)'
-      : '  (no transcript: speech-to-text is not set up on this Mac)';
+      : '  (no transcript: speech-to-text is not set up on this computer)';
     return [
       `Clip i=${c.i} “${c.name}”: ${c.duration} s, ${c.w}x${c.h}, ${c.hasAudio ? 'has sound' : 'no sound'}.`,
       `Shots (start-end s): ${c.shots.map((s) => `${s.start}-${s.end}`).join(', ')}`,

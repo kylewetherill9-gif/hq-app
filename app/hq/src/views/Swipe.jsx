@@ -222,7 +222,7 @@ export default function Swipe({ editItem }) {
           <Updates st={totals} setSt={setTotals} />
         </div>
         <PullWarning st={totals} />
-        {unset && <SetupNote />}
+        {unset && <SetupNote st={totals} />}
         <div className="sb-searchbar">
           <Icon name="Search" size={18} />
           <input ref={searchRef} type="search" className="input" value={q} onChange={(e) => search(e.target.value)}
@@ -353,7 +353,7 @@ function Updates({ st, setSt }) {
           <div className="faint">{[r.of, r.minutes != null ? `${r.minutes} min so far` : ''].filter(Boolean).join(' · ')}{r.by === 'the nightly run' ? ' (the nightly run)' : ''}</div>
         </div>
       ) : (
-        <div className="sb-when faint" title="Turn the nightly refresh on once with: bash scripts/swipe/install-nightly.sh">{st?.lastRun ? `Updated ${stamp(st.lastRun)}` : 'Not updated yet'}<br /><span className="sb-nightly">Refreshes every night at 4:30</span></div>
+        <div className="sb-when faint" title={`Turn the nightly refresh on once with: ${st?.nightlyOn || ''}`}>{st?.lastRun ? `Updated ${stamp(st.lastRun)}` : 'Not updated yet'}<br /><span className="sb-nightly">Refreshes every night at 4:30</span></div>
       )}
       <button className="btn sb-refbtn" onClick={go} disabled={!st || r?.running} title="Pull every watched account's newest posts through treg and score them again (about half a cent of credit per account)">
         <Icon name="RefreshCw" size={15} className={r?.running ? 'spin' : ''} />{r?.running ? 'Refreshing…' : 'Refresh now'}
@@ -363,13 +363,13 @@ function Updates({ st, setSt }) {
 }
 
 // A new HQ: nothing watched and nothing collected yet. Says how to start.
-function SetupNote() {
+function SetupNote({ st }) {
   return (
     <div className="card sb-warn">
       <Icon name="Info" size={16} />
       <span><b>Trending is empty.</b> List the accounts to watch in <code>swipe/watchlist.md</code> (the steps are at the top of the file),
         set up <a href="https://treg.to" target="_blank" rel="noreferrer">treg</a> once, then press Refresh now.
-        To refresh every night at 4:30, run <code>bash scripts/swipe/install-nightly.sh</code> once.</span>
+        To refresh every night at 4:30, run <code>{st?.nightlyOn}</code> once.</span>
     </div>
   );
 }

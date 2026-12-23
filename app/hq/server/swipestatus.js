@@ -4,19 +4,20 @@
 // - Refresh: runs the same scripts/swipe/daily.sh the 4:30 am job runs (scripts/swipe/install-nightly.sh sets that up:
 //   watchlist through treg, ingest, scoring, exports), in the background, into the same data/swipe/daily.log. Only one
 //   runs at a time, the nightly one included. Cost is the nightly run's: about half a cent of treg credit per account.
+// - A PC has no bash, so there it is daily.mjs, which does the same steps and writes the one it is on to data/swipe/running.json.
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path, { WIN, TOOL_PATH as PATH, tool } from './platform.js';
 import { execFile, spawn } from 'node:child_process';
 import { REPO, DATA_DIR } from './env.js';
 import { changed } from './db.js';
 
 const HOME = os.homedir();
-const PATH = [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':');
-export const TREG = [path.join(HOME, '.local/bin/treg'), '/opt/homebrew/bin/treg', '/usr/local/bin/treg'].find((p) => fs.existsSync(p)) || 'treg';
+export const TREG = tool('treg');
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const LOG = path.join(DATA_DIR, 'swipe', 'daily.log');
-const SCRIPT = path.join(REPO, 'scripts', 'swipe', 'daily.sh');
+const SCRIPT = path.join(REPO, 'scripts', 'swipe', WIN ? 'daily.mjs' : 'daily.sh');
+const NOW = path.join(DATA_DIR, 'swipe', 'running.json');
 
 let bal = null; // { usd, at } or { error, at }
 let balJob = null;
@@ -30,7 +31,7 @@ export function tregBalance({ fresh = false } = {}) {
         bal = { usd: d.balance_micro / 1e6, at: Date.now() };
       } catch {
         const missing = err?.code === 'ENOENT';
-        bal = { error: missing ? 'treg isn\'t installed on this Mac' : err?.killed ? 'treg didn\'t answer' : 'Couldn\'t read the treg balance', missing, usd: bal?.usd ?? null, at: Date.now() };
+        bal = { error: missing ? 'treg isn\'t installed on this computer' : err?.killed ? 'treg didn\'t answer' : 'Couldn\'t read the treg balance', missing, usd: bal?.usd ?? null, at: Date.now() };
       }
       balJob = null;
       resolve(bal);
@@ -42,7 +43,9 @@ export function tregBalance({ fresh = false } = {}) {
 // Is this HQ's daily.sh running (from HQ or the 4:30 job)? Its pid, or null. Matched on this folder's own path, so
 // another HQ on the same Mac doesn't count.
 const sh = (cmd, args) => new Promise((resolve) => execFile(cmd, args, (err, out) => resolve(err ? '' : String(out).trim())));
-const runningPid = async () => (await sh('/usr/bin/pgrep', ['-f', `^/bin/bash ${esc(SCRIPT)}`])).split('\n')[0] || null;
+// On a PC: what daily.mjs last wrote, as long as it is alive (it touches the file every 20 seconds).
+const live = () => { try { return Date.now() - fs.statSync(NOW).mtimeMs < 90e3 ? JSON.parse(fs.readFileSync(NOW, 'utf8')) : null; } catch { return null; } };
+const runningPid = async () => (WIN ? live()?.pid || null : (await sh('/usr/bin/pgrep', ['-f', `^/bin/bash ${esc(SCRIPT)}`])).split('\n')[0] || null);
 const running = async () => !!(await runningPid());
 
 // Which step daily.sh is on, in words, from the command it is running now (the scripts print little while they work,
@@ -66,11 +69,12 @@ export async function refreshState() {
   const pid = await runningPid();
   let step = '', of = '', minutes = null;
   if (pid) {
-    const child = await sh('/usr/bin/pgrep', ['-lf', '-P', pid]);
+    const child = WIN ? live()?.step || '' : await sh('/usr/bin/pgrep', ['-lf', '-P', pid]);
     const i = STEPS.findIndex(([k]) => child.includes(k));
     if (i >= 0) { step = STEPS[i][1]; if (MAIN.includes(i)) of = `Step ${MAIN.indexOf(i) + 1} of ${MAIN.length}`; }
-    const et = await sh('/bin/ps', ['-o', 'etime=', '-p', pid]);
+    const et = WIN ? '' : await sh('/bin/ps', ['-o', 'etime=', '-p', pid]);
     if (et) minutes = mins(et.trim());
+    if (WIN) minutes = Math.round((Date.now() - (live()?.since || Date.now())) / 60e3);
   }
   return { running: !!pid, step, of, minutes, startedAt: run?.startedAt || null, endedAt: run?.endedAt || null, ok: run?.ok ?? null, by: pid ? (run && !run.endedAt ? run.by : new Date(Date.now() - (minutes || 0) * 60e3).getHours() === 4 ? 'the nightly run' : 'a refresh') : null };
 }
@@ -80,7 +84,7 @@ export async function startRefresh() {
   fs.mkdirSync(path.dirname(LOG), { recursive: true });
   fs.appendFileSync(LOG, `\n--- Refresh from HQ, ${new Date().toLocaleString('en-CA')} ---\n`);
   const fd = fs.openSync(LOG, 'a');
-  const p = spawn('/bin/bash', [SCRIPT], { cwd: REPO, env: { ...process.env, HOME, PATH, PYTHONUNBUFFERED: '1' }, stdio: ['ignore', fd, fd], detached: true });
+  const p = spawn(WIN ? process.execPath : '/bin/bash', [SCRIPT], { cwd: REPO, env: { ...process.env, HOME, PATH, PYTHONUNBUFFERED: '1' }, stdio: ['ignore', fd, fd], detached: true });
   fs.closeSync(fd);
   run = { startedAt: new Date().toISOString(), endedAt: null, ok: null, by: 'HQ' };
   changed('swipe');

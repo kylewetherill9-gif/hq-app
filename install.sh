@@ -5,6 +5,7 @@
 #   bash install.sh           build and install the app (needs hq.config.json: see SETUP.md step 4)
 #   bash install.sh --editing captions, Edit with Claude and noise removal (about 500 MB, no password needed)
 set -uo pipefail
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "This is a Windows PC. Run: powershell -ExecutionPolicy Bypass -File install.ps1   (SETUP.md)"; exit 1 ;; esac
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
 for b in /opt/homebrew/bin /usr/local/bin; do [ -d "$b" ] && PATH="$b:$PATH"; done

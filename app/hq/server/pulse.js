@@ -3,7 +3,7 @@
 // Read-only: data/swipe.db is opened readOnly, hq.db is only queried. Anything missing (no swipe.db, no plan_days
 // table yet) gives empty lists instead of an error.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './env.js';
 import { CONFIG, HOUSE } from './config.js';

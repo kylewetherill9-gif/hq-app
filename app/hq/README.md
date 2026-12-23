@@ -1,6 +1,6 @@
 # HQ app (technical notes)
 
-The Mac app in the Dock: every post you and Claude make, in one place to watch, approve and post. Runs at http://localhost:<port> (`hq.config.json`, bound to this Mac only). Setup for a new person: `../../SETUP.md`.
+The app on your Mac or PC: every post you and Claude make, in one place to watch, approve and post. Runs at http://localhost:<port> (`hq.config.json`, bound to this computer only). Setup for a new person: `../../SETUP.md`.
 
 | Screen | What it shows |
 |---|---|
@@ -29,7 +29,7 @@ Off by default (switch on in `hq.config.json` → `features`, then `hq restart`)
 
 ## Rules built in
 - **Nothing posts without you.** Posting only happens from the app (Post now, or Schedule). The `hq` command and Claude can't approve, schedule or post.
-- **Scheduled posts go out only while this Mac is awake** (the server runs as a LaunchAgent).
+- **Scheduled posts go out only while this computer is awake** (the server runs in the background: a LaunchAgent on a Mac, `windows/serve.mjs` on a PC).
 - **Media must be public for Instagram.** Each publish puts the files on a temporary Cloudflare Worker (`<appId>-media`, random folder); Instagram fetches them, and the files are removed right after.
 - **Secrets** live only in `app/hq/.env` (git-ignored, mode 600).
 - Removing a slide never deletes it: the file moves to a `_removed` folder.
@@ -41,5 +41,17 @@ npm run dev        # API on the HQ port (node --watch) + UI with hot reload on t
 npm run build      # rebuild the screens
 npm run app        # rebuild + reinstall the Mac app, icon and LaunchAgent
 hq restart         # after any change: builds what changed, restarts, reopens on the same page
+npm test           # the quick tests
+node test/everything.mjs   # photos, slides and every video edit, tried for real in an empty HQ (about 20 seconds on a Mac)
 ```
+**Mac and PC.** One code base. `server/platform.js` holds what differs (paths, where programs are, Finder or Explorer, how to start Claude), `server/pictures.js` turns photos into JPEGs (sips on a Mac, ffmpeg on a PC), and everything else imports `path` from `platform.js`, never from `node:path`. The PC's own parts are in `windows/`:
+
+| File | What it does | On a Mac |
+|---|---|---|
+| `install.mjs` (started by `../../install.ps1`) | Builds and installs: service, shortcuts, `hq` command | `macos/build-app.sh` |
+| `serve.mjs` | Keeps the server running, no window; log in `data/server.log` | the LaunchAgent |
+| `restart.mjs` | `hq restart` | `bin/restart.sh` |
+| `nightly.mjs` | Turns the 4:30 refresh of Trending on or off | `scripts/swipe/install-nightly.sh` |
+| `editing-tools.mjs` | Captions and Edit with Claude | `scripts/editing-tools.sh` |
+
 Server: `server/` (Node 24, built-in SQLite at `data/hq.db`, no framework). UI: `src/` (React + Vite, lucide icons). Mac window: `macos/HQ.swift`. Design: `DESIGN.md`.

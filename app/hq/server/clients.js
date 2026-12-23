@@ -3,8 +3,7 @@
 //   • Drive "Clients/<Client>/01 Weekly/…": the finished files, one per day (NovD.mp4, NovD/ slides, "2026-10-12 Mon - Reel - …")
 //   • clients/<slug>/weeks/*.md: the title, approval status and the caption for each platform
 import fs from 'node:fs';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
+import path, { startClaude, TERMINAL } from './platform.js';
 import { REPO } from './env.js';
 import { clientsRoot } from './config.js';
 import { db, getSetting, setSetting, listItems, createItem, updateItem, getItem, log, now, newId, changed, trashItem } from './db.js';
@@ -598,7 +597,7 @@ export function writeCaptions(id, ask = '', only = null) {
   changed('items');
   log('claude', 'writing', `Writing ${platforms.length} caption${platforms.length > 1 ? 's' : ''} for “${item.title}”`, id);
   const claude = claudeBin() || 'claude'; // same lookup as the Claude helpers: CLAUDE_BIN, the usual places, else the desktop app's copy
-  const p = spawn(claude, ['-p', prompt, '--output-format', 'json', '--allowedTools', 'Read,Glob,Grep,WebFetch'], { cwd: REPO, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = startClaude(claude, prompt, ['--output-format', 'json', '--allowedTools', 'Read,Glob,Grep,WebFetch'], { cwd: REPO, env: { ...process.env } });
   let out = '', err = '';
   p.stdout.on('data', (d) => (out += d));
   p.stderr.on('data', (d) => (err += d));
@@ -619,7 +618,7 @@ export function writeCaptions(id, ask = '', only = null) {
     writing.delete(id);
     try {
       const res = JSON.parse(out);
-      if (res.is_error) throw new Error(/not logged in/i.test(res.result || '') ? 'Claude Code is not signed in on this Mac. Open Terminal, run `claude`, then type /login once.' : String(res.result || 'Claude error'));
+      if (res.is_error) throw new Error(/not logged in/i.test(res.result || '') ? `Claude Code is not signed in on this computer. Open ${TERMINAL}, run \`claude\`, then type /login once.` : String(res.result || 'Claude error'));
       const text = String(res.result || '');
       const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
       const caps = Object.fromEntries(Object.entries(json).filter(([k, v]) => PLATFORMS.includes(k) && typeof v === 'string'));

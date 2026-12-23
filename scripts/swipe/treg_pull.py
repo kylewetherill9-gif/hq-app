@@ -19,7 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swipe as S  # noqa: E402
 
-TREG = next((p for p in (os.path.expanduser("~/.local/bin/treg"), "/usr/local/bin/treg", "/opt/homebrew/bin/treg") if os.path.exists(p)), "treg")
+TREG = next((p for p in (os.path.expanduser("~/.local/bin/treg"), os.path.expanduser("~/.local/bin/treg.exe"), "/usr/local/bin/treg", "/opt/homebrew/bin/treg") if os.path.exists(p)), "treg")
 THUMBS = os.path.join(S.DATA, "thumbs")
 FMT = {"clips": "reel", "carousel_container": "carousel", "feed": "image"}
 STATE = {"calls": 0, "broke": None}  # broke = why treg stopped answering (empty balance), so the run stops instead of pulling nothing
@@ -151,7 +151,8 @@ def fetch_covers(con, covers, top):
                     with urllib.request.urlopen(req, timeout=30) as resp, open(raw, "wb") as out:
                         out.write(resp.read(20_000_000))
                     # 540 wide is sharp on an iPhone tile; made beside it and moved in whole, so a bad download never shows
-                    r2 = subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "75", "--resampleWidth", "540", raw, "--out", tmp], capture_output=True, timeout=30)
+                    r2 = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", raw, "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", tmp] if os.name == "nt"
+                                        else ["sips", "-s", "format", "jpeg", "-s", "formatOptions", "75", "--resampleWidth", "540", raw, "--out", tmp], capture_output=True, timeout=30)
                     if r2.returncode or not os.path.exists(tmp) or os.path.getsize(tmp) < 500:
                         raise ValueError("not a picture")
                     os.replace(tmp, f)
@@ -169,7 +170,7 @@ def fetch_covers(con, covers, top):
 def load_fit(con, path):
     """swipe/fit.json: {"<client slug>": ["handle", {"handle": "x", "why": "..."}], ...} -> client_fit table (HQ reads it)."""
     con.execute("CREATE TABLE IF NOT EXISTS client_fit (username TEXT, client TEXT, why TEXT, PRIMARY KEY (username, client))")
-    fit = json.load(open(path))
+    fit = json.load(open(path, encoding="utf-8"))
     con.execute("DELETE FROM client_fit")
     n = 0
     for client, rows in fit.items():

@@ -7,7 +7,7 @@
 // folders taken off a day go to "<Internal (not shared)>/Clients/<client>/01 Weekly/_bench/", which the client
 // never sees and the Drive scan skips.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { getItem, listItems, updateItem, log } from './db.js';
 import { parseProfile, driveFolder } from './clients.js';
 import { roots, weekStart, weekEnd, weekName, PAST, tidyWeekly } from './weekfolders.js';
@@ -161,7 +161,7 @@ function driveOn(item, folder, at) {
   const slot = (m) => (path.basename(m.name || m.path).match(/^\s*(\d+)/) || [])[1];
   const isOpt = (m) => /\boption\b/i.test(m.name || path.basename(m.path));
   const files = have.filter((m) => !isOpt(m) || (!have.some((o) => !isOpt(o) && slot(o) === slot(m)) && have.find((o) => isOpt(o) && slot(o) === slot(m)) === m));
-  if (!files.length) return { error: 'Drive: the card has no files on this Mac to copy into its day folder' };
+  if (!files.length) return { error: 'Drive: the card has no files on this computer to copy into its day folder' };
   fs.mkdirSync(dir, { recursive: true });
   const video = files.length === 1 && files[0].type === 'video';
   files.forEach((m, n) => {

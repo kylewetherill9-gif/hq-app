@@ -11,7 +11,7 @@
 // still be put back. While a clip is being made the last good edit waits in `prev`: a failed, stopped or cut off one
 // leaves it as it was (with `error`). `cover` is the picked cover from before: the picked moment moves with the cut.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { DATA_DIR } from './env.js';
 import crypto from 'node:crypto';
 import { probe, grabFrame, UPLOAD_DIR } from './media.js';
@@ -113,7 +113,7 @@ export async function startVideoEdit(id, b = {}) {
   for (const [k, p] of raw.entries()) {
     const m = item.media[+p?.i];
     if (!m || m.type !== 'video') return { error: `Part ${k + 1} isn’t one of this post’s video clips` };
-    if (!m.path || !fs.existsSync(m.path)) return { error: `The file for “${m.name}” isn’t on this Mac` };
+    if (!m.path || !fs.existsSync(m.path)) return { error: `The file for “${m.name}” isn’t on this computer` };
     if (m.cloud) return { error: `“${m.name}” is still in the cloud: open it once so it downloads, then try again` };
     const dur = Number(m.duration) || 0;
     const start = Math.max(0, Number(p.start) || 0);
@@ -236,7 +236,7 @@ export async function restoreVideo(id) {
   if (!isGood(ve)) return { error: 'There is no edit to undo on this post' };
   if (locked(item)) return { error: locked(item) };
   const lost = ve.from.find((m) => !m.path || !fs.existsSync(m.path));
-  if (lost) return { error: `“${lost.name}” isn’t on this Mac any more, so nothing changed` };
+  if (lost) return { error: `“${lost.name}” isn’t on this computer any more, so nothing changed` };
   const back = [];
   for (const m of ve.from) back.push({ ...m, ...(await probe(m.path)) });
   const cur = getItem(id); // reading the clips took a moment

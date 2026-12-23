@@ -3,17 +3,17 @@
 // Swipe file → Looks → Style picks shows them (formats.js looksBoard); the owner's choice is saved back into pick.json.
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path, { BROWSER, browserArgs } from './platform.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './env.js';
 import { getItem, updateItem, log } from './db.js';
 import { cookLocked } from '../src/lib/platforms.js';
 import { probe } from './media.js';
+import { convert } from './pictures.js';
 import { removedDir } from './removedbin.js';
 
 const run = promisify(execFile);
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 export const FONT_DIR = path.join(DATA_DIR, 'fonts'); // Instagram's fonts, copied from the Edits app
 
 export const STYLEPICK_DIR = path.join(DATA_DIR, 'stylepicks');
@@ -90,9 +90,9 @@ async function applyStyle(slug, id, pick, port) {
       const edit = m.edit ? { dx: m.edit.dx || 0, dy: m.edit.dy || 0, ...(m.edit.boxes ? { boxes: m.edit.boxes } : {}) } : {};
       const png = path.join(tmp, `${n}.png`), jpg = path.join(dir, `${n}.jpg`);
       const url = `http://127.0.0.1:${port}/stylepicks/${slug}/${id}/${m.html}?o=${encodeURIComponent(JSON.stringify(edit))}`;
-      await run(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
+      await run(BROWSER, [...browserArgs(png), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
         '--virtual-time-budget=8000', `--screenshot=${png}`, url], { timeout: 120e3 });
-      await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', png, '--out', jpg]);
+      await convert(png, jpg);
       const page = fs.readFileSync(path.join(src, m.html), 'utf8');
       fs.writeFileSync(path.join(dir, '_pages', `${n}.html`), page);
       for (const ph of new Set([...page.matchAll(/photos\/([^"')]+?\.jpg)/g)].map((x) => x[1]))) {
@@ -131,9 +131,9 @@ export async function editSlide(slug, id, { file, dx = 0, dy = 0, boxes = [] }, 
   try {
     const png = path.join(tmp, 's.png');
     const url = `http://127.0.0.1:${port}/stylepicks/${slug}/${id}/${m.html}?o=${encodeURIComponent(JSON.stringify(edit))}`;
-    await run(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
+    await run(BROWSER, [...browserArgs(png), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
       '--virtual-time-budget=8000', `--screenshot=${png}`, url], { timeout: 120e3 });
-    await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '88', '-Z', '1440', png, '--out', path.join(STYLEPICK_DIR, slug, id, m.file)]);
+    await convert(png, path.join(STYLEPICK_DIR, slug, id, m.file), { q: 88, max: 1440 });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   delete m.move; // the first version kept only the offset
   if (edit.dx || edit.dy || edit.boxes) m.edit = { ...edit, at: new Date().toISOString() }; else delete m.edit;
@@ -171,9 +171,9 @@ async function toCard(slug, id, pick, m, edit, port) {
   try {
     const png = path.join(tmp, 's.png'), jpg = path.join(tmp, 's.jpg');
     const url = `http://127.0.0.1:${port}/stylepicks/${slug}/${id}/${page}?o=${encodeURIComponent(JSON.stringify(edit))}`;
-    await run(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
+    await run(BROWSER, [...browserArgs(png), '--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=2', `--window-size=${w},${h}`,
       '--virtual-time-budget=8000', `--screenshot=${png}`, url], { timeout: 120e3 });
-    await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', png, '--out', jpg]);
+    await convert(png, jpg);
     if (fs.existsSync(old.path)) fs.renameSync(old.path, bin(old.path));
     fs.copyFileSync(jpg, old.path);
     const fresh = await probe(old.path, { force: true });

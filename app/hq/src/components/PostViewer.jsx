@@ -11,6 +11,7 @@ import { trimHeld, wontOpen } from '../lib/cut.js';
 import ClaudeEdit, { isNext, newSlides, newVersion, slideName } from './ClaudeEdit.jsx';
 import { on as featureOn } from '../lib/config.js';
 import { fullCaption, seenOf } from '../lib/rules.js';
+import { FILES } from '../lib/keys.js';
 
 // Where the last click landed, so the post grows out of the picture you tapped.
 const tap = { x: 0.5, y: 0.5 };
@@ -878,7 +879,7 @@ function HandPost({ item, plats, reload }) {
         ? <button className="pvw-go" onClick={share}><Icon name="Share" size={18} />Share {files.length > 1 ? `${files.length} files` : media[0].type === 'video' ? 'the video' : 'the photo'}</button>
         : <button className="pvw-go alt" onClick={get} disabled={getting}>
             <Icon name={getting ? 'Loader' : onThisMac && !touch ? 'FolderOpen' : 'Download'} size={18} className={getting ? 'spin' : ''} />
-            {getting ? 'Getting the files…' : onThisMac && !touch ? 'Show in Finder' : touch ? 'Save to this phone' : 'Download the files'}
+            {getting ? 'Getting the files…' : onThisMac && !touch ? `Show in ${FILES}` : touch ? 'Save to this phone' : 'Download the files'}
           </button>)}
       <div className="hp-list">
         {plats.map((p) => {

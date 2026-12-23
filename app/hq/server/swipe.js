@@ -4,7 +4,7 @@
 // accounts feed which file comes from the headings in swipe/watchlist.md: every account's group id is
 // "<file>:<group>" (swipe.py watchlist writes them, with their labels, into the watch_groups table).
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './env.js';
 import { CONFIG, HOUSE, REPO_ROOT } from './config.js';

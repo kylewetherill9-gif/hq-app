@@ -10,9 +10,8 @@
 // A rule sends for real only after the owner switches it live in the app (header x-hq-ui: owner, plus a confirm), and
 // then only within guardrails: once per person per post, a daily cap, quiet hours, Instagram's 7-day private-reply limit.
 import fs from 'node:fs';
-import path from 'node:path';
+import path, { startClaude } from './platform.js';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
 import { db, now, getSetting, setSetting, changed, log } from './db.js';
 import * as IG from './instagram.js';
 import * as FB from './facebook.js';
@@ -142,12 +141,12 @@ function profileText(slug) {
 }
 function runClaude(prompt, ms = 120e3) {
   const bin = claudeBin();
-  if (!bin) return Promise.reject(new Error('Claude Code is not on this Mac.'));
+  if (!bin) return Promise.reject(new Error('Claude Code is not on this computer.'));
   return new Promise((resolve, reject) => {
     const { CLAUDECODE, ...childEnv } = process.env;
     // No tools, no MCP servers, no skills, an empty working folder: the prompt carries strangers' words, so Claude can
     // only write text back. (--tools '' alone loads every MCP tool eagerly and overflows the context; skip MCP too.)
-    const p = spawn(bin, ['-p', prompt, '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--disable-slash-commands'], { cwd: os.tmpdir(), env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = startClaude(bin, prompt, ['--output-format', 'json', '--tools', '', '--strict-mcp-config', '--disable-slash-commands'], { cwd: os.tmpdir(), env: childEnv });
     let out = '', err = '';
     const timer = setTimeout(() => { p.kill('SIGTERM'); reject(new Error('Claude took too long. Try again.')); }, ms);
     p.stdout.on('data', (d) => (out += d));
@@ -157,7 +156,7 @@ function runClaude(prompt, ms = 120e3) {
       clearTimeout(timer);
       try {
         const res = JSON.parse(out);
-        if (res.is_error) throw new Error(/not logged in|\/login/i.test(res.result || '') ? 'Claude Code is not signed in on this Mac.' : String(res.result || 'Claude error'));
+        if (res.is_error) throw new Error(/not logged in|\/login/i.test(res.result || '') ? 'Claude Code is not signed in on this computer.' : String(res.result || 'Claude error'));
         const t = String(res.result || '');
         resolve(JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)));
       } catch (e) { reject(new Error(err.trim().slice(0, 300) || e.message || `Claude stopped (code ${code})`)); }

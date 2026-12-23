@@ -11,6 +11,7 @@ import { trapTab } from '../lib/trap.js';
 import { sendFile, isVideo } from '../lib/upload.js';
 import { MIN, newPart, lengthOf, setEdge, splitAt, removePart, movePart, same, cutTime, changes } from '../lib/trim.js';
 import '../styles/trim.css';
+import { keys } from '../lib/keys.js';
 
 export const fmtTime = (s = 0) => { s = Math.round(Math.max(0, Number(s) || 0) * 10) / 10; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, '0')}`; };
 const FRAME = 1 / 30;
@@ -226,8 +227,8 @@ export default function VideoEditor({ item, reload, onClose }) {
 
       <div className="trim-tools">
         <div className="trim-side">
-          <Tool icon="Undo2" label="Undo" title="Undo (⌘Z)" onClick={undo} disabled={busy || !past.length} />
-          <Tool icon="Redo2" label="Redo" title="Redo (⇧⌘Z)" onClick={redo} disabled={busy || !next.length} />
+          <Tool icon="Undo2" label="Undo" title={keys('Undo (⌘Z)')} onClick={undo} disabled={busy || !past.length} />
+          <Tool icon="Redo2" label="Redo" title={keys('Redo (⇧⌘Z)')} onClick={redo} disabled={busy || !next.length} />
         </div>
         <button className="trim-play" onClick={playing ? stop : play} disabled={busy} aria-label={playing ? 'Pause' : 'Play the cut'} title={playing ? 'Pause (Space)' : 'Play the cut (Space)'}><Icon name={playing ? 'Pause' : 'Play'} size={22} /></button>
         <div className="trim-side r">

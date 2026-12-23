@@ -256,7 +256,7 @@ function FilmRun({ ids, at, items, onGo, onDone, onClose }) {
             {(item.media || []).map((m, n) => <div key={m.path + n} className="fr-clip">{m.thumb ? <img src={thumbSrc(m.thumb)} alt={`Clip ${n + 1}`} /> : <Icon name="Video" size={20} />}{m.duration > 0 && <span className="tag">{dur(m.duration)}</span>}</div>)}
             {clips.map((c) => <div key={c.id} className="fr-clip" title={c.error || 'Sending'}><Icon name={c.state === 'failed' ? 'CloudOff' : 'Upload'} size={20} /><span className="pc"><i style={{ width: `${(c.sent || 0) * 100}%` }} /></span></div>)}
           </div>}
-          {clips.some((c) => c.state === 'failed') && <div className="fr-wait"><span>{clips.find((c) => c.state === 'failed').error} The clip is safe on this {onPhone ? 'phone' : 'Mac'}{clips.some((c) => c.state === 'failed' && !c.refused) ? ' and keeps trying' : ''}.</span><button className="btn sm" onClick={() => retryClips(true)}>Send now</button></div>}
+          {clips.some((c) => c.state === 'failed') && <div className="fr-wait"><span>{clips.find((c) => c.state === 'failed').error} The clip is safe on this {onPhone ? 'phone' : 'computer'}{clips.some((c) => c.state === 'failed' && !c.refused) ? ' and keeps trying' : ''}.</span><button className="btn sm" onClick={() => retryClips(true)}>Send now</button></div>}
           {(sc.where || sc.bring.length > 0 || sc.headline) && (
             <dl className="fr-set">
               {sc.where && <><dt>Where</dt><dd>{cap(sc.where)}</dd></>}

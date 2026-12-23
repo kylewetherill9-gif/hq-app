@@ -11,13 +11,13 @@
 // Covers are never saved (swipeposter.js streams them).
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path, { CACHES, APP_SUPPORT, WIN, tool } from './platform.js';
 import { execFile } from 'node:child_process';
 import { CONFIG } from './config.js';
 
 // This HQ's own cache and app-support folders, so two HQs on one Mac never share or clear each other's files.
 export const APP_DIR_NAME = `HQ-${String(CONFIG.appId || 'myhq').replace(/[^A-Za-z0-9_-]/g, '') || 'myhq'}`;
-export const VIDEO_DIR = path.join(os.homedir(), 'Library', 'Caches', APP_DIR_NAME, 'swipe-videos');
+export const VIDEO_DIR = path.join(CACHES, APP_DIR_NAME, 'swipe-videos');
 const CAP = 500 * 1024 * 1024;
 const AT_ONCE = 3; // link lookups at a time (an opened reel gets one more)
 const LOW = (Number(process.env.SWIPE_LOW_DISK_GB) || 5) * 1e9;
@@ -28,14 +28,13 @@ const failed = new Map(); // code -> { at, msg } (tried again after 10 minutes)
 const queue = [];
 let active = 0;
 
-const bin = (n) => [path.join(os.homedir(), '.local/bin', n), `/opt/homebrew/bin/${n}`, `/usr/local/bin/${n}`].find((p) => fs.existsSync(p)) || n;
 // yt-dlp from this HQ's own Python copy if there is one (~/Library/Application Support/HQ-<appId>/yt-dlp, made with
 // `python3 -m venv … && …/bin/pip install 'yt-dlp[default]'`): it starts in 0.2 s. The single-file yt-dlp unpacks
 // itself and macOS scans it on every run (about 11 s to start), so a Homebrew or pip yt-dlp is the next choice.
-const YTDLP = [path.join(os.homedir(), 'Library', 'Application Support', APP_DIR_NAME, 'yt-dlp', 'bin', 'yt-dlp')].find((p) => fs.existsSync(p)) || bin('yt-dlp');
+const YTDLP = [path.join(APP_SUPPORT, APP_DIR_NAME, 'yt-dlp', WIN ? 'Scripts/yt-dlp.exe' : 'bin/yt-dlp')].find((p) => fs.existsSync(p)) || tool('yt-dlp');
 const okCode = (code) => /^[A-Za-z0-9_-]{5,80}$/.test(String(code || ''));
 export const videoFile = (code) => (okCode(code) ? path.join(VIDEO_DIR, `${code}.mp4`) : null);
-const why = (stderr, err) => (err?.code === 'ENOENT' ? 'yt-dlp isn\'t installed on this Mac' : /login|private|unavailable/i.test(stderr || '') ? 'Instagram wants a login for this one' : 'Instagram didn\'t send the video');
+const why = (stderr, err) => (err?.code === 'ENOENT' ? 'yt-dlp isn\'t installed on this computer' : /login|private|unavailable/i.test(stderr || '') ? 'Instagram wants a login for this one' : 'Instagram didn\'t send the video');
 
 // Under 5 GB free on the Mac (checked at most once a minute). Turning low empties the reel folder.
 let diskAt = 0;
@@ -131,7 +130,7 @@ function saveNext() {
   saving = true;
   fs.mkdirSync(VIDEO_DIR, { recursive: true });
   const tmp = path.join(VIDEO_DIR, `${code}.dl.mp4`);
-  execFile('/usr/bin/curl', ['-sfL', '--max-time', '180', '-o', tmp, link.url], (err) => {
+  execFile(WIN ? 'curl.exe' : '/usr/bin/curl', ['-sfL', '--max-time', '180', '-o', tmp, link.url], (err) => {
     saving = false;
     if (!err && fs.existsSync(tmp) && fs.statSync(tmp).size > 10e3) { fs.renameSync(tmp, f); trim(); }
     else try { fs.unlinkSync(tmp); } catch {}

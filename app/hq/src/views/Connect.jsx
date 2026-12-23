@@ -26,7 +26,7 @@ export function InstagramAccount({ dash, query }) {
     { t: 'Meta developer account', d: s.hasApp || s.connected ? 'Done. Signed in with your Facebook.' : 'developers.facebook.com → Get Started → sign in with your Facebook and verify your account.', done: s.hasApp || s.connected, link: 'https://developers.facebook.com/apps/' },
     { t: `Your Meta app (“${appName()}”)`, d: s.hasApp || s.connected ? `Created${s.appId ? ` · App ID ${s.appId}` : ''}` : `My Apps → Create App → name it “${appName()}” → use case “Manage messaging & content on Instagram”.`, done: s.hasApp || s.connected, link: `${app}/dashboard/` },
     { t: `Accept the tester invite on ${cfg().house?.handle ? `@${cfg().house.handle}` : 'your Instagram'}`, d: 'Instagram app → Settings → Website permissions → Apps and websites → Tester invites → Accept.', done: s.connected },
-    { t: 'Generate the token, paste it here', d: 'Use cases → Instagram → API setup with Unified login → 2. Generate access tokens → Add account. The token stays on this Mac.', done: s.connected, link: `${app}/use_cases/customize/?use_case_enum=INSTAGRAM_BUSINESS&selected_tab=Unified-Login-API-Setup` },
+    { t: 'Generate the token, paste it here', d: 'Use cases → Instagram → API setup with Unified login → 2. Generate access tokens → Add account. The token stays on this computer.', done: s.connected, link: `${app}/use_cases/customize/?use_case_enum=INSTAGRAM_BUSINESS&selected_tab=Unified-Login-API-Setup` },
   ];
 
   const saveToken = async () => {
@@ -122,8 +122,8 @@ export function YouTubeAccount({ query }) {
   const signIn = <a className="btn primary sm" href="/auth/youtube/start" target="_blank" rel="noreferrer"><Icon name="Youtube" size={15} />Sign in with Google</a>;
   const steps = [
     { t: 'Google Cloud project with the YouTube Data API', d: 'console.cloud.google.com → new project (call it HQ) → APIs & Services → Library → YouTube Data API v3 → Enable.', done: y.configured, link: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com' },
-    { t: 'OAuth client: Client ID and secret, pasted here', d: 'Google Auth Platform → Clients → Create client → Web application → add the redirect URI below. The secret stays on this Mac.', done: y.configured, link: 'https://console.cloud.google.com/auth/clients' },
-    { t: 'Sign in with Google and pick the channel', d: 'On this Mac. It opens in your browser; choose the Google account that owns the channel.', done: y.connected },
+    { t: 'OAuth client: Client ID and secret, pasted here', d: 'Google Auth Platform → Clients → Create client → Web application → add the redirect URI below. The secret stays on this computer.', done: y.configured, link: 'https://console.cloud.google.com/auth/clients' },
+    { t: 'Sign in with Google and pick the channel', d: 'On this computer. It opens in your browser; choose the Google account that owns the channel.', done: y.connected },
   ];
   const clientForm = (
     <div className="col" style={{ gap: 8, marginTop: 10 }}>
@@ -199,8 +199,8 @@ export function LinkedInAccount({ query }) {
   const steps = [
     { t: 'LinkedIn app, verified by your company Page', d: 'linkedin.com/developers → Create app (call it HQ) on your company Page → Settings → Verify (a Page admin approves).', done: l.approved, link: apps },
     { t: 'LinkedIn approves the Community Management API', d: 'App → Products → Community Management API → Request access, with your work email and your company’s legal name. LinkedIn emails its decision, usually within days.', done: l.approved, link: apps },
-    { t: 'Client ID and secret, pasted here', d: 'App → Auth: add the redirect URL below under “Authorized redirect URLs”, then copy the Client ID and Primary Client Secret. The secret stays on this Mac.', done: l.configured, link: apps },
-    { t: 'Sign in with LinkedIn', d: 'On this Mac, after the approval email. It opens in your browser; sign in as an admin of the Page.', done: l.connected },
+    { t: 'Client ID and secret, pasted here', d: 'App → Auth: add the redirect URL below under “Authorized redirect URLs”, then copy the Client ID and Primary Client Secret. The secret stays on this computer.', done: l.configured, link: apps },
+    { t: 'Sign in with LinkedIn', d: 'On this computer, after the approval email. It opens in your browser; sign in as an admin of the Page.', done: l.connected },
   ];
   const clientForm = (
     <div className="col" style={{ gap: 8, marginTop: 10 }}>
@@ -372,7 +372,7 @@ export function CookAccount({ clients }) { // clients is null until it arrives
   );
   const steps = [
     { t: 'Make a key in Cook', d: 'Cook → Settings → API keys. Name it HQ, pick the longest expiry, Access: Everything I can do, then Create key. Cook shows it once: copy it.', done: !!s.key, link: 'https://app.trycook.ai/settings?tab=apikeys' },
-    { t: 'Paste it here', d: 'It stays on this Mac (HQ’s .env) and only goes to Cook.', done: !!(s.key && s.ok), body: (!s.key || !s.ok) && !replacing ? keyForm : null },
+    { t: 'Paste it here', d: 'It stays on this computer (HQ’s .env) and only goes to Cook.', done: !!(s.key && s.ok), body: (!s.key || !s.ok) && !replacing ? keyForm : null },
     { t: 'Social posting on in Cook', d: s.socialError || 'Cook has to have social posting switched on for your workspace, with your channels connected in Cook.', done: !!s.social },
     { t: 'Pick the channel for each account', d: rows.length ? 'Which Cook channel each space’s Cook accounts post to. HQ picks it when the handle or the Cook client name matches.' : 'First set the accounts that should post through Cook to “Cook” under posting accounts below.', done: mapped },
   ];
@@ -446,7 +446,7 @@ function SpaceInstagram({ c, s }) {
       { t: 'A professional Instagram account', d: 'Instagram → Settings → Account type and tools → Switch to professional account. Creator works.' },
       { t: 'Add it to your Meta business portfolio', d: 'Meta Business settings → Accounts → Instagram accounts → Add. If Chrome is signed in to another Instagram, do this in an Incognito window.', link: BIZ },
       { t: 'Give your system user access', d: 'Business settings → Users → System users → yours → Assign assets → this Instagram: Content, Messages, Community activity, Insights.', link: BIZ },
-      { t: 'Connect', d: 'One click reuses the token already on this Mac. Or paste a token made for this account.' },
+      { t: 'Connect', d: 'One click reuses the token already on this computer. Or paste a token made for this account.' },
     ]}>
       <div className="col" style={{ gap: 8, marginTop: 10 }}>
         <button className="btn primary sm" style={{ alignSelf: 'flex-start' }} disabled={busy || !s.connected} onClick={() => connect({ reuse: true })}>{busy ? <Icon name="Loader" size={14} className="spin" /> : <Icon name="Link" size={14} />}Connect with the same token</button>
@@ -535,7 +535,7 @@ function GoogleAccount({ query }) {
 const TIKTOK_STEPS = [
   { t: 'Become a TikTok developer, as your business', d: 'TikTok for Business → Become a Developer, with your work email and website. TikTok doesn’t take individual developers. Review takes about 3 business days.', link: 'https://business-api.tiktok.com/portal' },
   { t: 'Send the Accounts API access form', d: 'Required before any app can read comments. It’s in the developer portal once step 1 is approved.', link: 'https://business-api.tiktok.com/portal' },
-  { t: 'Create the app', d: 'Permissions: TikTok Accounts → Account User, Get Account Media, Account Comment. Redirect URL: an https address Claude adds to HQ’s Cloudflare Worker, which hands the sign-in to this Mac (TikTok refuses localhost). Review takes 2–3 business days.' },
+  { t: 'Create the app', d: 'Permissions: TikTok Accounts → Account User, Get Account Media, Account Comment. Redirect URL: an https address Claude adds to HQ’s Cloudflare Worker, which hands the sign-in to this computer (TikTok refuses localhost). Review takes 2–3 business days.' },
   { t: 'Sign in as the TikTok account and approve', d: 'Then Claude builds TikTok comments into the Inbox. Keep the account Personal until then: a Business account only gets the Commercial Music Library.' },
 ];
 

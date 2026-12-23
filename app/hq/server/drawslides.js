@@ -3,7 +3,7 @@
 // shows a marked empty frame and the post can't be approved until it has one (slidePhoto in slidepages.js).
 // Only ever fills a card that has no pictures, or replaces slides it drew itself; the last set can be put back.
 // Nothing is approved, scheduled or posted. meta.drawn = { status, step, n, of, at, error, folder, look, prev }.
-import path from 'node:path';
+import path from './platform.js';
 import { HOUSE } from './config.js';
 import { getItem, listItems, updateItem, log } from './db.js';
 import { cookLocked } from '../src/lib/platforms.js';

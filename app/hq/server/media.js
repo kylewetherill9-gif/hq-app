@@ -1,16 +1,15 @@
 // Local media: probing, thumbnails, and preparing files to Instagram's spec before upload.
 import fs from 'node:fs';
-import path from 'node:path';
+import os from 'node:os';
+import path, { MAC, FFMPEG, FFPROBE } from './platform.js';
 import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './env.js';
+import { convert, sizeOf } from './pictures.js';
 
 const run = promisify(execFile);
-const BIN = (name) => [path.join(process.env.HOME, '.local/bin', name), `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`]
-  .find((p) => fs.existsSync(p)) || name;
-export const FFMPEG = BIN('ffmpeg');
-export const FFPROBE = BIN('ffprobe');
+export { FFMPEG, FFPROBE };
 
 export const THUMB_DIR = path.join(DATA_DIR, 'thumbs');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -53,12 +52,13 @@ const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 1
 
 // Google Drive keeps files "dataless" (cloud-only) until something reads them; reading downloads the whole file.
 // This Mac's disk is nearly full, so: never download a cloud-only video just for a thumbnail,
-// and never download anything when free space is under 5 GB.
+// and never download anything when free space is under 5 GB. On a PC such a file (OneDrive) takes up no room on the disk.
 export function isDataless(p) {
+  if (!MAC) { try { const s = fs.statSync(p); return s.size > 4096 && s.blocks === 0; } catch { return false; } }
   try { return execFileSync('stat', ['-f', '%Sf', p], { encoding: 'utf8' }).includes('dataless'); } catch { return false; }
 }
 export function freeGB() {
-  try { const s = fs.statfsSync(process.env.HOME); return (s.bavail * s.bsize) / 1e9; } catch { return 99; }
+  try { const s = fs.statfsSync(os.homedir()); return (s.bavail * s.bsize) / 1e9; } catch { return 99; }
 }
 export function mayRead(p, { video = VIDEO_EXT.test(p), size = 0 } = {}) {
   if (!isDataless(p)) return true;
@@ -75,9 +75,7 @@ export async function probe(file, { force = false } = {}) {
   if (!force && !mayRead(file, { video: type === 'video', size: st.size })) { m.cloud = true; return m; }
   try {
     if (type === 'image') {
-      const { stdout } = await run('sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', file]);
-      m.w = +stdout.match(/pixelWidth: (\d+)/)?.[1];
-      m.h = +stdout.match(/pixelHeight: (\d+)/)?.[1];
+      Object.assign(m, await sizeOf(file));
     } else {
       const { stdout } = await run(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', file]);
       const j = JSON.parse(stdout);
@@ -107,7 +105,7 @@ export async function thumbnail(file, m = {}) {
       // The card's picture is the reel's opening frame, the very first frame, unless the owner picks one (1 s can land on the second shot of a fast cut).
       await still(file, 0, out, { scale: 'scale=540:-2', q: 4 });
     } else {
-      await whole(out, (tmp) => run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '78', '-Z', '720', file, '--out', tmp]));
+      await whole(out, (tmp) => convert(file, tmp, { q: 78, max: 720 }));
     }
     return name;
   } catch {
@@ -132,9 +130,7 @@ export async function prepare(media, workId) {
   for (const [i, m] of media.entries()) {
     if (m.type === 'image') {
       const dst = path.join(dir, `${i + 1}.jpg`);
-      const args = ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', '-m', '/System/Library/ColorSync/Profiles/sRGB Profile.icc'];
-      if ((m.w || 0) > 1440) args.push('--resampleWidth', '1440');
-      await run('sips', [...args, m.path, '--out', dst]);
+      await convert(m.path, dst, { srgb: true, width: (m.w || 0) > 1440 ? 1440 : undefined });
       out.push({ ...m, local: dst, ext: 'jpg' });
     } else {
       const dst = path.join(dir, `${i + 1}.mp4`);
@@ -216,11 +212,11 @@ export function stripFrames(file, duration, n = 24) {
   return strips.get(key);
 }
 
-// An uploaded cover image: any image type in, a JPEG out (sips handles HEIC and PNG).
+// An uploaded cover image: any image type in, a JPEG out (HEIC and PNG too).
 export async function coverFromImage(src, base) {
   const full = path.join(COVER_DIR, `${base}.jpg`);
-  await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', src, '--out', full]);
+  await convert(src, full);
   const thumb = `cover-${base}.jpg`;
-  await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '80', '-Z', '960', full, '--out', path.join(THUMB_DIR, thumb)]);
+  await convert(full, path.join(THUMB_DIR, thumb), { q: 80, max: 960 });
   return { full, thumb };
 }

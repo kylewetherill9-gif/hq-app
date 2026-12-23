@@ -10,6 +10,7 @@ import { canOffer } from './Alerts.jsx';
 import { useNet } from '../lib/net.js';
 import { useWords, dropLost } from '../lib/words.js';
 import { useBack } from '../lib/back.js';
+import { keys } from '../lib/keys.js';
 
 // Screens marked with a feature only show when hq.config.json switches it on.
 const ALL_NAV = [
@@ -65,10 +66,10 @@ export function SideBar({ route, routeId, dash, clients, open, setOpen, theme, s
     <aside className="hqside" aria-label="Main">
       <div className="side-h">
         <a href="#/today" className="wordmark"><Logo /><span>{appName()}</span></a>
-        <button className="ibtn sm" onClick={() => setOpen(!open)} title={`${open ? 'Hide' : 'Show'} names  ⌘\\`} aria-label={open ? 'Hide names' : 'Show names'}><Icon name="PanelLeft" size={18} /></button>
+        <button className="ibtn sm" onClick={() => setOpen(!open)} title={`${open ? 'Hide' : 'Show'} names  ${keys('⌘\\')}`} aria-label={open ? 'Hide names' : 'Show names'}><Icon name="PanelLeft" size={18} /></button>
       </div>
       <nav className="snav">
-        <button onClick={onSearch} title="Search  ⌘K"><Icon name="Search" size={18} /><span>Search</span><kbd className="kbd">⌘K</kbd></button>
+        <button onClick={onSearch} title={`Search  ${keys('⌘K')}`}><Icon name="Search" size={18} /><span>Search</span><kbd className="kbd">{keys('⌘K')}</kbd></button>
         {navItems().map((n) => (
           <a key={n.id} href={`#/${n.id}`} title={n.label} className={route === n.id ? 'on' : ''}>
             <Icon name={n.icon} size={18} /><span>{n.label}</span>{n.id === 'inbox' && inbox > 0 && <span className="scount"><Roll v={inbox} /></span>}
@@ -95,11 +96,11 @@ export function SideBar({ route, routeId, dash, clients, open, setOpen, theme, s
           <span className="sav">{p?.profile_picture_url ? <img src={p.profile_picture_url} alt="" /> : <Logo size={14} />}</span>
           <span className="snm"><b className="ellip">@{p?.username || dash?.settings?.handle || 'not connected'}</b><i>{dash?.connected ? `${fmt(p?.followers_count)} followers` : 'Not connected'}</i></span>
         </button>
-        <a href="#/settings" className={`ibtn sm sgear ${['settings', 'library', 'connect'].includes(route) ? 'on' : ''}`} title="Settings  ⌘," aria-label="Settings"
+        <a href="#/settings" className={`ibtn sm sgear ${['settings', 'library', 'connect'].includes(route) ? 'on' : ''}`} title={`Settings  ${keys('⌘,')}`} aria-label="Settings"
           aria-current={route === 'settings' ? 'page' : undefined}><Icon name="Settings" size={18} /></a>
         {menu && (
           <div className="menu up" role="menu">
-            <a href="#/settings" role="menuitem" onClick={() => setMenu(false)}><Icon name="Settings" size={16} />Settings<span className="meta">⌘,</span></a>
+            <a href="#/settings" role="menuitem" onClick={() => setMenu(false)}><Icon name="Settings" size={16} />Settings<span className="meta">{keys('⌘,')}</span></a>
             <a href="#/settings/accounts" role="menuitem" onClick={() => setMenu(false)}><Icon name="Instagram" size={16} />Accounts and Instagram</a>
             <a href="#/settings/clients" role="menuitem" onClick={() => setMenu(false)}><Icon name="UserPlus" size={16} />Add a space</a>
             <div className="sep" />
@@ -196,7 +197,7 @@ export function NetNote() {
   const when = at && at.toLocaleString('en-US', { ...(today ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' });
   return (
     <div className="netnote" role="status">
-      {off && <div><Icon name="CloudOff" size={18} /><span><b>No connection to your Mac.</b> {when ? `This is HQ from ${when}.` : ''} {waiting ? 'What you typed is safe here and goes in when you’re back.' : 'You can read everything, and film.'}</span></div>}
+      {off && <div><Icon name="CloudOff" size={18} /><span><b>No connection to your computer.</b> {when ? `This is HQ from ${when}.` : ''} {waiting ? 'What you typed is safe here and goes in when you’re back.' : 'You can read everything, and film.'}</span></div>}
       {lost.map((l) => (
         <div key={l.key}><Icon name="CircleAlert" size={18} /><span>“{l.title}” {l.why}, so what you typed isn’t in it.</span>
           <span className="acts"><CopyBtn get={() => l.words.map((w) => w.v).join('\n\n')}>Copy mine</CopyBtn><button className="btn sm ghost" onClick={() => dropLost(l)}>Done</button></span></div>

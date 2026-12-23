@@ -11,6 +11,7 @@ import { useBack } from '../lib/back.js';
 import { trapTab } from '../lib/trap.js';
 import '../styles/trim.css';
 import '../styles/slide.css';
+import { keys } from '../lib/keys.js';
 
 const W = 1080;
 export default function SlideEditor({ id, index, slot, lang, also, page, edit, ratio, onClose, onSaved }) {
@@ -198,8 +199,8 @@ export default function SlideEditor({ id, index, slot, lang, also, page, edit, r
 
       <aside className={`sle-side ${sel != null ? 'has' : ''}`} ref={side}>
         <div className="sle-tools">
-          <button className="trim-tool" onClick={undo} disabled={busy || !past.length} title="Undo (⌘Z)"><Icon name="Undo2" size={18} /><span>Undo</span></button>
-          <button className="trim-tool" onClick={redo} disabled={busy || !next.length} title="Redo (⇧⌘Z)"><Icon name="Redo2" size={18} /><span>Redo</span></button>
+          <button className="trim-tool" onClick={undo} disabled={busy || !past.length} title={keys('Undo (⌘Z)')}><Icon name="Undo2" size={18} /><span>Undo</span></button>
+          <button className="trim-tool" onClick={redo} disabled={busy || !next.length} title={keys('Redo (⇧⌘Z)')}><Icon name="Redo2" size={18} /><span>Redo</span></button>
           <span className="grow" />
           {Object.keys(mine).length > 0 && <button className="trim-tool" onClick={() => { keep(`reset-${Date.now()}`); put({}); }} disabled={busy} title="Every text back to how Claude made it"><span>Reset all</span></button>}
           {sel != null && <button className="trim-tool sle-back" onClick={() => setSel(null)}><span>Done</span></button>}

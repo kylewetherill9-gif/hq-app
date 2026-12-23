@@ -1,16 +1,16 @@
 // Secrets live in app/hq/.env (ignored by git, file mode 600). Never in the database, never in the repo.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const REPO = path.resolve(ROOT, '..', '..');
-export const DATA_DIR = process.env.HQ_DATA_DIR || path.join(ROOT, 'data'); // the tests bring their own empty one
+export const DATA_DIR = process.env.HQ_DATA_DIR ? path.resolve(process.env.HQ_DATA_DIR) : path.join(ROOT, 'data'); // the tests bring their own empty one
 const ENV_PATH = path.join(ROOT, '.env');
 
 export function readEnv() {
   const out = {};
   if (!fs.existsSync(ENV_PATH)) return out;
-  for (const line of fs.readFileSync(ENV_PATH, 'utf8').split('\n')) {
+  for (const line of fs.readFileSync(ENV_PATH, 'utf8').replace(/^\ufeff/, '').split('\n')) {
     const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
     if (m) out[m[1]] = m[2].replace(/^"(.*)"$/, '$1');
   }

@@ -9,9 +9,9 @@ formats and accounts, and turns any of them into a card for one client or all of
 1. **treg** (pays for reading public Instagram posts): sign up at https://treg.to, add a little credit, install the
    `treg` command and run `treg login`. Each watched account costs about half a cent a night.
 2. **Watchlist:** fill in `swipe/watchlist.md` (the instructions are at the top of that file).
-3. **Nightly refresh:** `bash scripts/swipe/install-nightly.sh` (runs `scripts/swipe/daily.sh` at 4:30 every
+3. **Nightly refresh:** `bash scripts/swipe/install-nightly.sh` (on a PC: `node app/hq/windows/nightly.mjs on`; runs `scripts/swipe/daily.sh` at 4:30 every
    morning; safe to run again; `--uninstall` turns it off). The log is `app/hq/data/swipe/daily.log`.
-4. Optional: `yt-dlp` (`brew install yt-dlp`) lets reels play inside HQ; without it HQ uses Instagram's own player.
+4. Optional: `yt-dlp` (`brew install yt-dlp`; on a PC `install.ps1 -Tools` brings it) lets reels play inside HQ; without it HQ uses Instagram's own player.
 
 Press **Refresh now** in HQ → Swipe file to pull straight away.
 

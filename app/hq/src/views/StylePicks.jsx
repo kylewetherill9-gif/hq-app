@@ -8,6 +8,7 @@ import { Icon, useToast } from '../components/ui.jsx';
 import { api } from '../lib/api.js';
 import { SwipePostViewer } from './Swipe.jsx';
 import { useBack } from '../lib/back.js';
+import { keys } from '../lib/keys.js';
 
 const VERDICT = { works: ['Works', 'good'], variant: ['Your look, new colour', 'good'], current: ['What the card has now', 'warn'], didnt: ["Didn't work", 'bad'] };
 
@@ -43,7 +44,7 @@ function Pick({ pick, slug, reload, zoom, play, edit }) {
     try {
       await api(`/api/clients/${slug}/stylepicks/${pick.id}`, { method: 'POST', body: { slide: m.file, removed } });
       last.current = removed ? m : null;
-      toast(removed ? `${m.label} removed · ⌘Z or Restore brings it back` : `${m.label} is back`);
+      toast(removed ? `${m.label} removed · ${keys('⌘Z')} or Restore brings it back` : `${m.label} is back`);
       reload();
     } catch (e) { toast(e.message, 'err'); }
   };

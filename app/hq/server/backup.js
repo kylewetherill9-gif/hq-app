@@ -3,8 +3,7 @@
 // Each backup is a folder data/backups/<YYYY-MM-DD-HHmm>/ holding hq.db (a VACUUM INTO copy: consistent while
 // HQ runs), hq.config.json and cook-accounts.json. The newest KEEP are kept. Secrets (.env) are never copied.
 import fs from 'node:fs';
-import path from 'node:path';
-import { execFile } from 'node:child_process';
+import path, { showFile } from './platform.js';
 import { db } from './db.js';
 import { DATA_DIR, REPO } from './env.js';
 import { CONFIG_FILE } from './config.js';
@@ -85,12 +84,11 @@ export function backupStatus() {
   };
 }
 
-// Shows the newest backup in Finder on the Mac (nothing visible happens on the phone).
+// Shows the newest backup in Finder or Explorer (nothing visible happens on the phone).
 export function revealBackups() {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const last = listBackups()[0];
-  const args = last ? ['-R', path.join(BACKUP_DIR, last.name, 'hq.db')] : [BACKUP_DIR];
-  return new Promise((ok) => execFile('/usr/bin/open', args, () => ok({ ok: true })));
+  return showFile(last ? path.join(BACKUP_DIR, last.name, 'hq.db') : BACKUP_DIR).then(() => ({ ok: true }));
 }
 
 // Hourly check: back up when the newest backup is about a day old (or there is none). First check a minute after start.

@@ -14,19 +14,19 @@
 // Optional files (a fresh install has none, and every check that reads them quietly does nothing):
 //   swipe/looks.json (reel text looks, maxInARow), clients/<slug>/design.md ("**Never use**" colours).
 import fs from 'node:fs';
-import path from 'node:path';
+import path, { WIN, MAC, FFMPEG, venvPython, python } from './platform.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { getSetting, setSetting, changed, listItems } from './db.js';
+import { DATA_DIR } from './env.js';
 import { isDataless, freeGB, THUMB_DIR, probe } from './media.js';
 import { PLATFORM, countFor } from '../src/lib/platforms.js';
 import { contentRoot, clientsRoot, internalClientsRoot, internalOf } from './config.js';
 import { planSettings } from './plan.js';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TOOLS_PY = path.join(HERE, '../data/whisper/venv/bin/python'); // has Pillow and numpy (install.sh --editing)
-const PY3 = fs.existsSync(TOOLS_PY) ? TOOLS_PY : 'python3';
+const HERE = import.meta.dirname;
+const TOOLS_PY = venvPython(path.join(DATA_DIR, 'whisper/venv')); // has Pillow and numpy (install.sh --editing)
+const PY3 = fs.existsSync(TOOLS_PY) ? TOOLS_PY : python(DATA_DIR);
 const REPO = path.join(HERE, '../../..');
 const run = (cmd, args, opts = {}) => new Promise((res) => {
   const p = execFile(cmd, args, { maxBuffer: 64 * 1024 * 1024, timeout: 180_000, ...opts }, (err, stdout, stderr) => res({ err, stdout: String(stdout || ''), stderr: String(stderr || '') }));
@@ -146,7 +146,7 @@ function contentFind(p, folder) {
   if (typeof p !== 'string' || !p) return null;
   let abs = p;
   if (p.startsWith(`${WEEKLY}/`)) { if (!folder) return null; abs = path.join(folder, p); }
-  else if (!p.startsWith('/')) abs = path.join(contentRoot(), p);
+  else if (!path.isAbsolute(p)) abs = path.join(contentRoot(), p);
   const W = `/${WEEKLY}/`; const P = `/${WEEKLY}/${PAST}/`;
   const cands = [abs, twinOf(abs)].flatMap((a) => [a, a.includes(P) ? a.replace(P, W) : a.replace(W, P)]);
   return cands.find((c) => { try { return fs.existsSync(c); } catch { return false; } }) || null;
@@ -412,7 +412,7 @@ export async function analyzeVideo(file) {
   // One pass, small frames: scene cuts (select scene) and how much each frame changed from the last (YDIF).
   // A slowed clip repeats frames: many frames with no change (YDIF≈0) between moving ones.
   // A third output streams every frame as 64×112 grey to stdout, for the hidden-flash test below (blips).
-  const v = await new Promise((res) => execFile('ffmpeg', ['-nostdin', '-hide_banner', '-nostats', '-hwaccel', 'videotoolbox', '-i', file, '-an', '-filter_complex',
+  const v = await new Promise((res) => execFile(FFMPEG, ['-nostdin', '-hide_banner', '-nostats', ...(MAC ? ['-hwaccel', 'videotoolbox'] : []), '-i', file, '-an', '-filter_complex',
     '[0:v]scale=240:-2,split=3[a][b][c];[a]select=\'gt(scene,0.30)\',showinfo[sa];[b]signalstats,metadata=print:key=lavfi.signalstats.YDIF[sb];[c]scale=64:112:flags=area,format=gray[sc]',
     '-map', '[sa]', '-f', 'null', '-', '-map', '[sb]', '-f', 'null', '-', '-map', '[sc]', '-f', 'rawvideo', 'pipe:1'],
   { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024, timeout: 300_000 }, (err, stdout, stderr) => res({ raw: stdout || Buffer.alloc(0), stderr: String(stderr || '') })));
@@ -426,7 +426,7 @@ export async function analyzeVideo(file) {
   }
   const dur = +(v.stderr.match(/Duration: (\d+):(\d+):([\d.]+)/) || []).slice(1).reduce((a, x, i) => a + x * [3600, 60, 1][i], 0) || 0;
   // Audio loudness every 0.25 s, for fades, silent tails and level.
-  const a = await run('ffmpeg', ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', 'aresample=48000,asetnsamples=n=12000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-']);
+  const a = await run(FFMPEG, ['-hide_banner', '-nostats', '-i', file, '-vn', '-af', 'aresample=48000,asetnsamples=n=12000,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level', '-f', 'null', '-']);
   const rms = [...a.stderr.matchAll(/RMS_level=(-?[\d.]+|-inf)/g)].map((x) => (x[1] === '-inf' ? -120 : +x[1]));
   const hasAudio = /Stream #\d+:\d+[^\n]*Audio/.test(a.stderr);
   return { dur, cuts, ydif, rms, hasAudio, blips: findBlips(v.raw, ydif, dur), v: 3 };
@@ -477,7 +477,7 @@ const SAME_SHOT = 10;
 export async function shotHashes(file, r) {
   const edges = [0, ...r.cuts.filter((t) => t > 0.05 && t < r.dur - 0.05), r.dur];
   const frame = async (t) => {
-    const px = await runBuf('ffmpeg', ['-nostdin', '-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1', '-vf', 'scale=9:8:flags=area,format=gray', '-f', 'rawvideo', '-']);
+    const px = await runBuf(FFMPEG, ['-nostdin', '-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1', '-vf', 'scale=9:8:flags=area,format=gray', '-f', 'rawvideo', '-']);
     if (!px || px.length < 72) return null;
     let bits = '';
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += px[y * 9 + x] < px[y * 9 + x + 1] ? '1' : '0';
@@ -786,9 +786,9 @@ const cacheSet = (k, v) => setSetting(`pf:${k}`, v);
 const running = new Set();
 let serial = Promise.resolve(); // one file read at a time
 
-// Hand a cloud-synced file back to the cloud (Finder's "Remove Download"); the file stays in the cloud.
-const evict = (file) => run('osascript', ['-l', 'JavaScript', '-e',
-  'function run(a){ObjC.import("Foundation");return $.NSFileManager.defaultManager.evictUbiquitousItemAtURLError($.NSURL.fileURLWithPath(a[0]),null)?"ok":"no"}', file]);
+// Hand a cloud-synced file back to the cloud (Finder's "Remove Download", Explorer's "Free up space"); the file stays in the cloud.
+const evict = (file) => (WIN ? run('attrib', ['+U', '-P', file.replaceAll('/', '\\')]) : run('osascript', ['-l', 'JavaScript', '-e',
+  'function run(a){ObjC.import("Foundation");return $.NSFileManager.defaultManager.evictUbiquitousItemAtURLError($.NSURL.fileURLWithPath(a[0]),null)?"ok":"no"}', file]));
 
 // Hashes of the client's recent covers (first slide or video thumb), to spot a reused cover photo.
 async function recentCovers(item) {
@@ -1103,7 +1103,7 @@ export async function preflight(item, client, { wait = false, audit = false } = 
     const m = await mediaResult(item, { wait });
     if (m.state === 'checking') out.push({ id: 'files', ok: true, level: 'info', label: 'Checking the video and slides…', group: 'files', pending: true });
     else if (m.state === 'cloud') out.push({ id: 'files', ok: false, level: 'warn', label: 'The file is in the cloud and the disk is nearly full, so it wasn’t checked', group: 'files' });
-    else if (m.state === 'missing') out.push({ id: 'files', ok: false, level: 'warn', label: 'The file isn’t on this Mac', group: 'files' });
+    else if (m.state === 'missing') out.push({ id: 'files', ok: false, level: 'warn', label: 'The file isn’t on this computer', group: 'files' });
     else if (m.state === 'done' && item.kind === 'reel') out.push(...reelChecks(item, client, m.data));
     else if (m.state === 'done') out.push(...carouselChecks(item, m.data, client?.house ? [] : await recentCovers(item), !!client?.house, client?.house ? null : await recentPhotos(item), client));
   }

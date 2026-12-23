@@ -3,9 +3,8 @@
 // unguessable folder, Instagram fetches them, and we take them down right after.
 // Uses the wrangler login already on this Mac. Limit: 25 MB per file (media.js re-encodes video to fit).
 import fs from 'node:fs';
-import path from 'node:path';
+import path, { TOOL_PATH, npx } from './platform.js';
 import crypto from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { DATA_DIR } from './env.js';
 import { getSetting, setSetting } from './db.js';
 import { CONFIG } from './config.js';
@@ -28,8 +27,7 @@ let deploying = Promise.resolve();
 function deploy() {
   // Serialise deploys; each one ships the current contents of public/.
   deploying = deploying.catch(() => {}).then(() => new Promise((resolve, reject) => {
-    const PATH = `/usr/local/bin:/opt/homebrew/bin:${process.env.PATH}`;
-    const p = spawn('npx', ['--yes', 'wrangler@4', 'deploy'], { cwd: HOST_DIR, env: { ...process.env, PATH, CI: '1' } });
+    const p = npx(['--yes', 'wrangler@4', 'deploy'], { cwd: HOST_DIR, env: { ...process.env, PATH: `${TOOL_PATH}${path.delimiter}${process.env.PATH}`, CI: '1' } });
     let out = '';
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (out += d));

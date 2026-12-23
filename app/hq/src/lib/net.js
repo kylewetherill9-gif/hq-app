@@ -32,7 +32,7 @@ export function useNet() {
 }
 
 export class NoConnection extends Error {
-  constructor(msg) { super(msg || 'HQ can’t reach your Mac right now. Try again when you’re connected.'); this.off = true; }
+  constructor(msg) { super(msg || 'HQ can’t reach your computer right now. Try again when you’re connected.'); this.off = true; }
 }
 // fetch that knows the difference between "HQ said no" and "HQ never heard it". ms = give up after this long.
 export async function reach(path, opts = {}, ms = 0) {

@@ -5,7 +5,7 @@
 // Recipes for ffmpeg taken from ffmpeg-skill by kajisho5 (MIT, see third-party/NOTICE.md).
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path, { WIN, venvPython, graph, EDITING_TOOLS } from './platform.js';
 import crypto from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn, execFile } from 'node:child_process';
@@ -14,7 +14,7 @@ import { FFMPEG, FFPROBE, toSdr } from './media.js';
 
 const FPS = 30, RATE = 48000, SPF = RATE / FPS; // sound samples per frame
 const CACHE = path.join(DATA_DIR, 'reelfx'); // steadying paths, slow-motion footage and song beats: made again when missing
-const PY = path.join(DATA_DIR, 'whisper/venv/bin/python');
+const PY = venvPython(path.join(DATA_DIR, 'whisper/venv'));
 const r3 = (n) => Math.round(n * 1000) / 1000;
 export const plen = (p) => (p.end - p.start) / (p.speed || 1);
 
@@ -211,19 +211,22 @@ async function inBetween(run, w, h) {
 // Wind, hiss and hum: DeepFilterNet keeps the voice and turns the rest down (third-party/NOTICE.md). It is a ready-made
 // program, so HQ runs only the exact file it was tested with, shut in: no internet, no reading the owner's files, no
 // writing outside its own folder, and none of HQ's settings.
+// A PC has no such shut-in room, so there ffmpeg's own noise filter does it: steady hiss and hum go, gusts less so. It hands
+// everything back 25 ms late, which is cut off again.
+export const pcNoise = (limit) => `highpass=f=80,afftdn=nr=${limit}:nf=-25:tn=1,atrim=start=0.025,asetpts=PTS-STARTPTS`;
 export const NOISE = { light: 10, normal: 20, strong: 45 }; // the most it may turn the rest down, in dB
 const FILTER = path.join(DATA_DIR, 'deepfilter/deep-filter'), FILTER_IS = process.arch === 'arm64' // Apple chip, or Intel
   ? '4601e7f4e4c03e59a4c5b5000216ef3add3e808799cfccd95e14e83ea4611081' : 'd3be84003acb7c23e738ad7f70a158ec779a8d233a82e7fa3e717d112eb5b50f';
 let filterOk = false;
 function checkFilter() {
   if (filterOk) return;
-  if (!fs.existsSync(FILTER)) throw new Error('Cutting wind and noise needs HQ’s editing tools. Ask Claude Code to run: bash install.sh --editing');
-  if (crypto.createHash('sha256').update(fs.readFileSync(FILTER)).digest('hex') !== FILTER_IS) throw new Error('The DeepFilterNet file on this Mac isn’t the one HQ was tested with, so HQ won’t run it.');
+  if (!fs.existsSync(FILTER)) throw new Error(`Cutting wind and noise needs HQ’s editing tools. Ask Claude Code to run: ${EDITING_TOOLS}`);
+  if (crypto.createHash('sha256').update(fs.readFileSync(FILTER)).digest('hex') !== FILTER_IS) throw new Error('The DeepFilterNet file on this computer isn’t the one HQ was tested with, so HQ won’t run it.');
   filterOk = true;
 }
 // Gives each feed { wav: { file, from } }: its footage's sound with only the voice left, starting at second `from`.
 async function voices(feeds) {
-  checkFilter();
+  if (!WIN) checkFilter();
   const jobs = new Map();
   for (const f of feeds) {
     const from = Math.max(0, Math.floor((f.start - 0.5) / 5) * 5), to = Math.ceil((f.end + 0.2) / 5) * 5, name = `${key('voice', idOf(f.file), f.noise, from, to)}.wav`;
@@ -233,6 +236,7 @@ async function voices(feeds) {
   await pool(4, [...jobs.values()]);
 }
 const cachedVoice = (name, file, from, to, limit) => cached(name, async (out) => {
+  if (WIN) return sh(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-ss', String(from), '-t', String(to - from), '-i', file, '-map', '0:a:0', '-af', `aresample=${RATE}:async=1:first_pts=0,aformat=channel_layouts=stereo,apad=pad_dur=0.2,${pcNoise(limit)}`, '-c:a', 'pcm_s16le', out]);
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hq-voice-'))), tool = fs.realpathSync(FILTER);
   try {
     // A little silence after the end, since the filter gives back 30 ms less than it gets.
@@ -300,7 +304,7 @@ export async function loudness(parts) {
 
 // ---------- the beats of a song ----------
 export async function beatsOf(file) {
-  if (!fs.existsSync(PY)) throw new Error('Finding the beat needs HQ’s editing tools. Ask Claude Code to run: bash install.sh --editing');
+  if (!fs.existsSync(PY)) throw new Error(`Finding the beat needs HQ’s editing tools. Ask Claude Code to run: ${EDITING_TOOLS}`);
   const f = await cached(`${key('beats', idOf(file))}.json`, async (tmp) => fs.writeFileSync(tmp, await sh(PY, ['-I', path.join(import.meta.dirname, 'beats.py')], { input: JSON.stringify({ file, ffmpeg: FFMPEG }), timeout: 120e3 })));
   return JSON.parse(fs.readFileSync(f, 'utf8'));
 }
@@ -322,7 +326,7 @@ export async function follow(r) {
     try {
       const g = { args: [], f: [], next: 0, tmp }, raw = path.join(tmp, 'gray');
       await picture(g, { ...r, parts });
-      await sh(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...g.args, '-filter_complex', `${g.f.join(';')};[cv]trim=start_frame=${lo - off}:end_frame=${hi - off + 1},setpts=PTS-STARTPTS,scale=${w}:${h}:flags=area,format=gray[v]`, '-map', '[v]', '-fps_mode', 'passthrough', '-f', 'rawvideo', raw], { cwd: tmp });
+      await sh(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...g.args, ...graph(`${g.f.join(';')};[cv]trim=start_frame=${lo - off}:end_frame=${hi - off + 1},setpts=PTS-STARTPTS,scale=${w}:${h}:flags=area,format=gray[v]`, tmp), '-map', '[v]', '-fps_mode', 'passthrough', '-f', 'rawvideo', raw], { cwd: tmp });
       fs.writeFileSync(out, await sh(PY, ['-I', path.join(import.meta.dirname, 'follow.py')], { input: JSON.stringify({ file: raw, w, h, marks: marks.map((m) => ({ ...m, a: m.a - lo, z: m.z - lo, pin: m.pin - lo })) }), timeout: 120e3 }));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   });

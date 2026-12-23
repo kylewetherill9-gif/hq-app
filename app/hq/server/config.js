@@ -3,10 +3,9 @@
 // hq.config.example.json shows every field. Change a value, then run `hq restart`.
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
+import path from './platform.js';
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
-export const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
+export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 export const CONFIG_FILE = path.join(REPO_ROOT, 'hq.config.json');
 
 const DEFAULTS = {
@@ -35,7 +34,7 @@ const tilde = (p) => (p && p.startsWith('~') ? path.join(os.homedir(), p.slice(1
 
 function read() {
   let c = {};
-  try { c = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch {}
+  try { c = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8').replace(/^\ufeff/, '')); } catch {}
   return {
     ...DEFAULTS, ...c,
     owner: { ...DEFAULTS.owner, ...(c.owner || {}) },

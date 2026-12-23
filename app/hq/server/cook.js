@@ -5,7 +5,7 @@
 // Which Cook channel each space's platform posts to: cook-accounts.json at the top of the HQ folder
 // ({ clients: { <slug>: { accounts: { <platform>: { accountId, clientId, username } } } } }).
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { env, writeEnv, REPO } from './env.js';
 import { getItem, listItems, updateItem, log } from './db.js';
 import { isDataless } from './media.js';
@@ -39,7 +39,7 @@ export async function call(op, args = {}) {
     });
   } catch (err) {
     const never = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENETDOWN/.test(err?.cause?.code || '');
-    const e = new Error(never ? 'HQ can’t reach Cook. Check this Mac’s internet, then try again.' : 'Cook didn’t answer in time.');
+    const e = new Error(never ? 'HQ can’t reach Cook. Check this computer’s internet, then try again.' : 'Cook didn’t answer in time.');
     e.unsure = !never; // it left this Mac and no answer came back: Cook may have done it
     throw e;
   }

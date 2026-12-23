@@ -1,7 +1,7 @@
 // The content library = your own posts folder (hq.config.json ownPostsFolder, inside contentRoot).
 // Every sub-folder is one post: images → carousel (or single post), a video → reel, caption.txt → caption.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { db, getSetting, createItem, getItem, updateItem, log, listItems } from './db.js';
 import { probe, isMedia } from './media.js';
 import { cookLocked } from '../src/lib/platforms.js';

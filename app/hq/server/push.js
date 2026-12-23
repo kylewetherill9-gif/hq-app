@@ -4,7 +4,7 @@
 // can't read it. Keys and devices live in data/push.json on this Mac; the private key never leaves it.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { DATA_DIR } from './env.js';
 import { bus, db, getItem, listItems } from './db.js';
 import { onBench } from './bench.js';

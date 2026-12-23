@@ -10,7 +10,7 @@
 //   4. Each post sits in its own day folder (the video or slides + a "Caption" Google Doc).
 // Nothing is deleted or overwritten: a move whose target exists is skipped and reported. Card paths follow every move.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { listItems, updateItem, log } from './db.js';
 import { internalOf } from './config.js';
 

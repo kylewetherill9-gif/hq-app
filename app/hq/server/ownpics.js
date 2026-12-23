@@ -2,7 +2,7 @@
 // only hand out full-size pictures on links that expire; HQ fetches each one once, keeps it at phone size in data/thumbs,
 // and shows that. If a picture can't be fetched, the screen is sent on to the original link.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';

@@ -5,7 +5,7 @@
 // Six fetches run at a time; a cover Instagram won't send is a 404 and the tile shows the post's kind icon instead.
 // The copies are held under 250 MB: past that, the ones not looked at for longest go.
 import fs from 'node:fs';
-import path from 'node:path';
+import path from './platform.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './env.js';

@@ -10,9 +10,8 @@
 // meta.variantsPrev for Undo). Claude never sets a stage, a day, or posts. The only fields it fills itself are
 // meta.score (rescore), meta.review (review), meta.results, and the platform versions.
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn, execFile } from 'node:child_process';
+import { claudePlaces, startClaude, TERMINAL } from './platform.js';
+import { execFile } from 'node:child_process';
 import { REPO, env } from './env.js';
 import { getItem, listItems, updateItem, log } from './db.js';
 import { HOOK_TYPES, score } from '../src/lib/rules.js';
@@ -29,26 +28,15 @@ import { inJob, newJob, track } from './reelfx.js';
 const KINDS = ['hooks', 'script', 'caption', 'ideas', 'rescore', 'review', 'adjust', 'results', 'ask', 'video', 'slides', 'platforms'];
 const DONE_LOG = { hooks: 'Wrote 5 hooks', script: 'Wrote a shot list', caption: 'Wrote a caption', ideas: 'Gave 3 better ideas',
   rescore: 'Scored', review: 'Reviewed', adjust: 'Rewrote one field', results: 'Read the numbers', ask: 'Answered an ask', video: 'Proposed a video edit', slides: 'Proposed a slide edit', platforms: 'Wrote a version for each platform' };
-const SIGNED_OUT = 'Claude Code is not signed in on this Mac. Open Terminal, run `claude`, then type /login once.';
+const SIGNED_OUT = `Claude Code is not signed in on this computer. Open ${TERMINAL}, run \`claude\`, then type /login once.`;
 const running = new Map(); // "<id> <kind>" → its job (every program it started: Stop ends them all)
 
 // ---------- the claude binary ----------
-// CLAUDE_BIN (app/hq/.env or the environment), the usual install places, else the Claude desktop app's own copy
-// (…/claude-code/<version>/<build>/claude.app/Contents/MacOS/claude), newest version first.
-export function claudeBin() {
-  const fixed = [env('CLAUDE_BIN'), path.join(os.homedir(), '.local/bin/claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude'];
-  const hit = fixed.find((p) => p && fs.existsSync(p));
-  if (hit) return hit;
-  const root = path.join(os.homedir(), 'Library/Application Support/Claude/claude-code');
-  const ls = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
-  const mtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } };
-  return ls(root).flatMap((v) => ls(path.join(root, v)).map((b) => ({ v, p: path.join(root, v, b, 'claude.app/Contents/MacOS/claude') })))
-    .filter((x) => fs.existsSync(x.p))
-    .sort((a, b) => b.v.localeCompare(a.v, undefined, { numeric: true }) || mtime(b.p) - mtime(a.p))[0]?.p || null;
-}
+// CLAUDE_BIN (app/hq/.env or the environment), the usual install places, else the Claude desktop app's own copy (platform.js).
+export const claudeBin = () => [env('CLAUDE_BIN'), ...claudePlaces()].find((p) => p && fs.existsSync(p)) || null;
 export function claudeStatus() {
   const bin = claudeBin();
-  if (!bin) return { ok: false, bin: null, error: 'Claude Code is not on this Mac. Install it, or set CLAUDE_BIN in app/hq/.env.' };
+  if (!bin) return { ok: false, bin: null, error: 'Claude Code is not on this computer. Install it, or set CLAUDE_BIN in app/hq/.env.' };
   return new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15e3 }, (e) =>
     resolve(e ? { ok: false, bin, error: `Claude Code didn't start: ${String(e.message).slice(0, 200)}` } : { ok: true, bin, error: null })));
 }
@@ -299,7 +287,7 @@ export function startAssist(id, b = {}) {
   const key = `${id} ${kind}`;
   if (running.has(key)) return { ok: true, running: true };
   const bin = claudeBin();
-  if (!bin) return { error: 'Claude Code is not on this Mac. Install it, or set CLAUDE_BIN in app/hq/.env.' };
+  if (!bin) return { error: 'Claude Code is not on this computer. Install it, or set CLAUDE_BIN in app/hq/.env.' };
   const job = newJob();
   running.set(key, job); // taken from here on: a second tap while the video is read doesn't start another
   // A new version waiting for Apply stays while the next ask runs, and is still there if that ask fails.
@@ -331,7 +319,7 @@ export function startAssist(id, b = {}) {
   function ask(bb) {
     // Without CLAUDECODE: a server started from a Claude Code session would otherwise be refused as a nested session.
     const { CLAUDECODE, ...childEnv } = process.env;
-    const p = inJob.run(job, () => track(spawn(bin, ['-p', promptFor(item, kind, bb), '--output-format', 'json', '--allowedTools', 'Read,Glob,Grep'], { cwd: REPO, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] })));
+    const p = inJob.run(job, () => track(startClaude(bin, promptFor(item, kind, bb), ['--output-format', 'json', '--allowedTools', 'Read,Glob,Grep'], { cwd: REPO, env: childEnv })));
     let out = '', err = '', late = false, failed = null;
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));

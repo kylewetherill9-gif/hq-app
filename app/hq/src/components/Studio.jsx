@@ -131,7 +131,7 @@ export function useStudio(id, item, reload) {
   };
   const full = (it, p) => fullCaption(it, p, settings);
   const modeOf = (p) => settings.accounts?.[item?.client]?.[p]?.mode || null;
-  const claudeMsg = claude.error ? claude.error.message : claude.data && !claude.data.ok ? claude.data.error || 'Claude is not set up on this Mac' : null;
+  const claudeMsg = claude.error ? claude.error.message : claude.data && !claude.data.ok ? claude.data.error || 'Claude is not set up on this computer' : null;
   const undoable = (text, fn) => setUndo({ text, fn, at: Date.now() });
 
   return { meta, setMeta, save, assist, job, dismiss, stop, settings, saveSettings, full, modeOf,

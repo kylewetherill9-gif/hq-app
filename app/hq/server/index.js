@@ -4,10 +4,10 @@ import { removedDir } from './removedbin.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import path from 'node:path';
+import path, { showFile, python, fileName, tidyPath, NIGHTLY_ON } from './platform.js';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { ROOT, env, writeEnv } from './env.js';
+import { ROOT, DATA_DIR, env, writeEnv } from './env.js';
 import { CONFIG, PORT, feature, publicConfig, musicDir, REPO_ROOT, sameApp, hostIsThisMac, contentRoot } from './config.js';
 import {
   db, bus, now, log, activity, news, getItem, listItems, createItem, updateItem, deleteItem,
@@ -249,7 +249,7 @@ function insights() {
 }
 
 // Drive folder name for new items: "Nov19 Title"
-const folderName = (title) => `${new Date().toLocaleString('en-US', { month: 'short' })}${new Date().getDate()} ${title}`.replace(/[\\/:*?"<>|]/g, '-').slice(0, 80);
+const folderName = (title) => `${new Date().toLocaleString('en-US', { month: 'short' })}${new Date().getDate()} ${title}`.replace(/[\\/:*?"<>|]/g, '-').slice(0, 80).replace(/[. ]+$/, '');
 
 // ---------- routes ----------
 const routes = [];
@@ -325,7 +325,7 @@ on('POST', '/api/items/:id/edits', async ({ id }, req) => {
   const { mode } = await readJson(req);
   const item = getItem(id);
   if (!item) return null;
-  if (!fs.existsSync(EDITS)) return { error: 'Edits is not installed on this Mac' };
+  if (!fs.existsSync(EDITS)) return { error: 'Edits is not installed on this computer' };
   const run = (args) => new Promise((res, rej) => execFile('open', args, (e) => (e ? rej(e) : res())));
   if (mode !== 'file') {
     try {
@@ -336,7 +336,7 @@ on('POST', '/api/items/:id/edits', async ({ id }, req) => {
   }
   if (mode === 'file') {
     const v = item.media.find((m) => m.type === 'video');
-    if (!v || !fs.existsSync(v.path)) return { error: 'This post has no video file on this Mac' };
+    if (!v || !fs.existsSync(v.path)) return { error: 'This post has no video file on this computer' };
     if (isDataless(v.path) && freeGB() < 5) return { error: 'The video is in the cloud and the disk is too full to download it' };
     await run(['-a', EDITS, v.path]);
     log('owner', 'edits', `Sent the video of “${item.title}” to Edits`, id);
@@ -447,7 +447,7 @@ on('POST', '/api/clients/:slug/sitecheck/run', ({ slug }) => {
   if (checking.has(slug)) return { running: true };
   if (!fs.existsSync(path.join(REPO_ROOT, 'scripts', 'listings-check.py'))) return { error: 'No website check is set up (scripts/listings-check.py)' };
   checking.add(slug);
-  return new Promise((resolve) => execFile('python3', [path.join(ROOT, '..', '..', 'scripts', 'listings-check.py'), slug], { cwd: path.join(ROOT, '..', '..'), timeout: 240e3, maxBuffer: 4e6 }, (err, out) => {
+  return new Promise((resolve) => execFile(python(DATA_DIR), [path.join(ROOT, '..', '..', 'scripts', 'listings-check.py'), slug], { cwd: path.join(ROOT, '..', '..'), timeout: 240e3, maxBuffer: 4e6 }, (err, out) => {
     checking.delete(slug);
     resolve({ ok: !err, report: String(out || '').slice(-4000), error: err ? String(err.message).slice(0, 300) : null, sitecheck: parseProfile(slug).sitecheck });
   }));
@@ -738,8 +738,8 @@ on('POST', '/api/items/:id/posted', async ({ id }, req) => {
 on('POST', '/api/items/:id/reveal', ({ id }, req) => {
   if (req.headers['x-hq-ui'] !== 'owner') return { error: 'Only from the HQ app, by the owner.' };
   const f = (getItem(id).media || []).map((m) => m.path).find((x) => x && fs.existsSync(x));
-  if (!f) return { error: 'This post’s files aren’t on this Mac' };
-  execFile('/usr/bin/open', ['-R', f], () => {});
+  if (!f) return { error: 'This post’s files aren’t on this computer' };
+  showFile(f);
   return { ok: true };
 });
 // Posting by hand (a space with nothing in Cook): the owner marks each platform posted from the viewer, with the live
@@ -826,7 +826,7 @@ on('POST', '/api/items/:id/translation', async ({ id }, req) => {
   const media = [];
   for (const f of files) media.push(await probe(path.join(b.dir, f)));
   const missing = item.media.filter((m) => m.type === 'image' && !media.some((t) => t.name === m.name)).map((m) => m.name);
-  meta.translation = { label: b.label || 'English', baseLabel: b.baseLabel || 'Français', dir: b.dir, media };
+  meta.translation = { label: b.label || 'English', baseLabel: b.baseLabel || 'Français', dir: tidyPath(b.dir), media };
   log('claude', 'edited', `${meta.translation.label} version beside “${item.title}” (${media.length} slides${missing.length ? `, ${missing.length} with no match: ${missing.join(', ')}` : ''})`, id);
   return updateItem(id, { meta });
 });
@@ -855,7 +855,7 @@ on('POST', '/api/items/:id/cover', async ({ id }, req) => {
 });
 on('POST', '/api/items/:id/cover/upload', async ({ id }, req) => {
   const item = getItem(id);
-  const name = path.basename(decodeURIComponent(req.headers['x-filename'] || 'cover.jpg'));
+  const name = fileName(path.basename(decodeURIComponent(req.headers['x-filename'] || 'cover.jpg')));
   const src = path.join(COVER_DIR, `${id}-upload-${Date.now()}-${name}`);
   if (!item) return null;
   let f;
@@ -908,7 +908,7 @@ on('POST', '/api/items/:id/media', async ({ id }, req) => {
   let item = getItem(id);
   if (!item) { for await (const _ of req); return null; }
   const clip = String(req.headers['x-clip'] || '').slice(0, 60); // Film mode sends a clip again when the answer got lost
-  const name = path.basename(decodeURIComponent(req.headers['x-filename'] || 'upload.bin'));
+  const name = fileName(path.basename(decodeURIComponent(req.headers['x-filename'] || 'upload.bin')));
   let dir = item.source_dir && fs.existsSync(item.source_dir) && fs.statSync(item.source_dir).isDirectory() ? item.source_dir : null;
   const lib = getSetting('library_dir');
   // The house account's own posts get a folder in its Drive library folder; client posts keep attachments in the HQ's
@@ -942,11 +942,11 @@ on('POST', '/api/items/:id/media', async ({ id }, req) => {
 on('POST', '/api/items/:id/media/refresh', async ({ id }, req) => {
   const item = getItem(id);
   if (!item) return null;
-  const { files } = await readJson(req);
+  const files = (await readJson(req)).files?.map?.(tidyPath);
   const media = [];
   if (files?.length) {
     const gone = files.filter((f) => !fs.existsSync(f));
-    if (gone.length) return { error: `Not on this Mac: ${gone.map((f) => path.basename(f)).join(', ')}. Nothing changed.` }; // a missing file must never empty a card
+    if (gone.length) return { error: `Not on this computer: ${gone.map((f) => path.basename(f)).join(', ')}. Nothing changed.` }; // a missing file must never empty a card
     for (const f of files) media.push(await probe(f));
   }
   else for (const m of item.media) media.push(m.path && fs.existsSync(m.path) ? { ...m, ...(await probe(m.path)) } : m);
@@ -1300,7 +1300,7 @@ on('POST', '/api/items/:id/tag', async ({ id }, req) => tagCard(id, await readJs
 // The numbers, the live treg balance and the Refresh button's state (swipestatus.js).
 on('GET', '/api/swipe/stats', async (_, req, url) => ({
   ...swipeStats(url.searchParams.get('file') || 'clients'),
-  treg: await tregBalance({ fresh: url.searchParams.get('fresh') === '1' }), refresh: await refreshState(), looks: loadLooks().length,
+  treg: await tregBalance({ fresh: url.searchParams.get('fresh') === '1' }), refresh: await refreshState(), nightlyOn: NIGHTLY_ON, looks: loadLooks().length,
 }));
 on('POST', '/api/swipe/refresh', async () => { const r = await startRefresh(); return { refresh: r, treg: await tregBalance({ fresh: true }) }; });
 // A reel plays inside HQ: download it once (swipevideo.js), then /swipe-videos/<code>.mp4 streams it.
@@ -1438,7 +1438,7 @@ on('POST', '/api/reports/save', async (_, req) => {
   let file = path.join(dir, `${base}.csv`);
   for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, `${base} (${n}).csv`);
   fs.writeFileSync(file, b.text, { flag: 'wx' });
-  if (b.show !== false) execFile('/usr/bin/open', ['-R', file], () => {});
+  if (b.show !== false) showFile(file);
   return { ok: true, file: path.basename(file) };
 });
 on('POST', '/api/backups/reveal', (_, req) => {
@@ -1496,7 +1496,7 @@ const server = http.createServer(async (req, res) => {
     try { p = decodeURIComponent(url.pathname); } catch { return send(res, 400, { error: 'That link isn’t valid' }); }
     // DNS rebinding / cross-site guard (config.js): every path answers only requests addressed to this Mac, and the
     // API only HQ's own pages, so a web page whose domain points at 127.0.0.1, or a form on another site, gets nothing.
-    if (p.startsWith('/api/') ? !sameApp(req) : !hostIsThisMac(req)) return send(res, 403, { error: 'HQ only answers its own app, on this Mac or your tailnet.' });
+    if (p.startsWith('/api/') ? !sameApp(req) : !hostIsThisMac(req)) return send(res, 403, { error: 'HQ only answers its own app, on this computer or your tailnet.' });
     if (p === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write('retry: 3000\n\n');
@@ -1669,7 +1669,7 @@ const server = http.createServer(async (req, res) => {
     if (res.headersSent) { res.destroy(); return; } // a stream already started: answering again would throw
     // HQ's own slip (not something it says on purpose): the reason goes to the log, plain words to the screen.
     const slip = e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError || e.code === 'ERR_INVALID_ARG_TYPE' || e.code === 'ERR_SQLITE_ERROR';
-    const said = slip ? 'Something went wrong in HQ, so that didn’t go through. Try again.' : e.code === 'ENOSPC' ? 'Your Mac’s disk is full, so HQ couldn’t save that. Free some space and try again.'
+    const said = slip ? 'Something went wrong in HQ, so that didn’t go through. Try again.' : e.code === 'ENOSPC' ? 'Your computer’s disk is full, so HQ couldn’t save that. Free some space and try again.'
       : e.code === 'ENOENT' ? 'A file this needs isn’t where it was. Look at the post again.' : e.message;
     send(res, e.status && e.status < 500 ? 400 : 500, { error: said, code: e.code || null });
   }
@@ -1678,6 +1678,7 @@ const server = http.createServer(async (req, res) => {
 // Last line of defence: a stray rejection in a background job is logged instead of taking the whole app down.
 process.on('unhandledRejection', (e) => { console.error('unhandled rejection', e); try { log('system', 'failed', `Background job error: ${String(e?.message || e).slice(0, 200)}`); } catch {} });
 
+if (process.send) process.on('disconnect', () => process.exit(0)); // on a PC windows/serve.mjs runs HQ: when that ends, HQ does too
 server.requestTimeout = 0; // a long take over a slow connection takes more than Node's 5 minutes; only this Mac and the tailnet can reach HQ
 server.listen(PORT, '127.0.0.1', async () => {
   console.log(`${CONFIG.appName} → http://localhost:${PORT}`);

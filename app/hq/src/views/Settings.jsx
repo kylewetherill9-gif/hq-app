@@ -9,6 +9,7 @@ import Alerts from '../components/Alerts.jsx';
 import { ClientAv } from './Clients.jsx';
 import { OnboardingTab } from './Workspace.jsx';
 import { PERSONAL } from '../components/SpaceSwitch.jsx';
+import { FILES } from '../lib/keys.js';
 
 // Settings, laid out like Claude's: the sections on the left, the open one on the right, flat sections with a
 // hairline between them. Opened from the gear at the bottom left of the sidebar (or ⌘,). #/settings/<section>.
@@ -142,10 +143,10 @@ function Backups() {
         <div className="set-row">
           <div className="set-l">
             <b>Backups</b>
-            <span>{s.last ? `Last backup ${since(s.last.at)}. ${s.count} kept, ${mb(s.bytes)} in all.` : 'No backup yet. The first one runs a minute after HQ starts.'} Posts, scripts, settings and the inbox are copied once a day; the newest {s.keep} stay on this Mac. Secrets are never copied.</span>
+            <span>{s.last ? `Last backup ${since(s.last.at)}. ${s.count} kept, ${mb(s.bytes)} in all.` : 'No backup yet. The first one runs a minute after HQ starts.'} Posts, scripts, settings and the inbox are copied once a day; the newest {s.keep} stay on this computer. Secrets are never copied.</span>
           </div>
           <div className="set-acts">
-            <button className="btn ghost sm" onClick={reveal} title="Opens Finder on the Mac"><Icon name="FolderOpen" size={14} />Show in Finder</button>
+            <button className="btn ghost sm" onClick={reveal} title={`Opens ${FILES} on the computer HQ runs on`}><Icon name="FolderOpen" size={14} />Show in {FILES}</button>
             <button className="btn sm" disabled={busy} onClick={backUp}>{busy ? <Icon name="Loader" size={14} className="spin" /> : <Icon name="DatabaseBackup" size={14} />}Back up now</button>
           </div>
         </div>
@@ -154,7 +155,7 @@ function Backups() {
         <div className="set-row">
           <div className="set-l">
             <b>Disk space</b>
-            <span>{s.freeGB} GB free on this Mac.{s.lowDisk ? ' That’s low: videos need room to render and upload, and macOS slows down when the disk is nearly full. Empty the Trash or move old footage off this Mac.' : ' Plenty of room.'}</span>
+            <span>{s.freeGB} GB free on this computer.{s.lowDisk ? ' That’s low: videos need room to render and upload, and everything slows down when the disk is nearly full. Empty the trash or move old footage off this computer.' : ' Plenty of room.'}</span>
           </div>
           <span className={`chip sm ${s.lowDisk ? 'warn' : ''}`}><Icon name={s.lowDisk ? 'TriangleAlert' : 'HardDrive'} size={12} />{s.lowDisk ? 'Low' : 'OK'}</span>
         </div>

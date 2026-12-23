@@ -8,8 +8,7 @@
 // The creator's own pictures and video are only looked at, never put on the post. Nothing is approved, scheduled or posted.
 // meta.trendcopy = { status, step, n, of, at, error, original, ours, reel, seen, pics, folder, prev }.
 import fs from 'node:fs';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
+import path, { startClaude, TERMINAL } from './platform.js';
 import { REPO } from './env.js';
 import { CONFIG, HOUSE } from './config.js';
 import { getItem, listItems, createItem, updateItem, log } from './db.js';
@@ -25,7 +24,7 @@ import { tregFree } from './treg.js';
 import { makePages } from '../scripts/slides/make.mjs';
 
 const PICS = path.join(path.dirname(VIDEO_DIR), 'trend-pics'); // what Claude looks at; macOS may clear it, it comes back on the next look
-const SIGNED_OUT = 'Claude Code is not signed in on this Mac. Open Terminal, run `claude`, then type /login once.';
+const SIGNED_OUT = `Claude Code is not signed in on this computer. Open ${TERMINAL}, run \`claude\`, then type /login once.`;
 const okCode = (c) => /^[A-Za-z0-9_-]{5,80}$/.test(String(c || ''));
 const s = (v, max = 4000) => (typeof v === 'string' ? v.trim().slice(0, max) : typeof v === 'number' ? String(v) : '');
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -86,7 +85,7 @@ async function pictures(code) {
 // The reel's own file, then what is said, its shots and frames.
 async function reel(code) {
   const file = videoFile(code);
-  if (lowDisk()) throw new Error('This Mac is almost out of space, so HQ can’t fetch the reel');
+  if (lowDisk()) throw new Error('This computer is almost out of space, so HQ can’t fetch the reel');
   for (const end = Date.now() + 150e3; !fs.existsSync(file);) {
     const st = videoState(code, { now: true });
     if (st.error) throw new Error(st.error);
@@ -138,12 +137,12 @@ function promptFor(item, post, note) {
 
 export function askClaude(prompt) {
   const bin = claudeBin();
-  if (!bin) return Promise.reject(new Error('Claude Code is not on this Mac. Install it, or set CLAUDE_BIN in app/hq/.env.'));
+  if (!bin) return Promise.reject(new Error('Claude Code is not on this computer. Install it, or set CLAUDE_BIN in app/hq/.env.'));
   // Read-only, and never the keys: the post's words come from a stranger.
-  const args = ['-p', prompt, '--output-format', 'json', '--allowedTools', 'Read,Glob,Grep', '--disallowedTools', 'Bash,Edit,Write,WebFetch,WebSearch,Read(**/.env),Read(**/.env.*)'];
+  const args = ['--output-format', 'json', '--allowedTools', 'Read,Glob,Grep', '--disallowedTools', 'Bash,Edit,Write,WebFetch,WebSearch,Read(**/.env),Read(**/.env.*)'];
   return new Promise((ok, no) => {
     const { CLAUDECODE, ...childEnv } = process.env; // without it: a server started from Claude Code would be refused as nested
-    const p = spawn(bin, args, { cwd: REPO, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = startClaude(bin, prompt, args, { cwd: REPO, env: childEnv });
     let out = '', err = '', late = false;
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));

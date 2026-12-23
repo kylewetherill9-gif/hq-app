@@ -28,7 +28,7 @@
 //   hq review [--day 2026-11-25] [--client jo-smith]   (brings the HQ app forward on Review mode: today's posts
 //                                    one by one with Approve · next and Edits buttons; nothing is approved for you)
 import fs from 'node:fs';
-import path from 'node:path';
+import path, { WIN } from '../server/platform.js';
 import { execFileSync } from 'node:child_process';
 import { CONFIG, PORT } from '../server/config.js';
 
@@ -45,7 +45,7 @@ for (let i = 0; i < rest.length; i++) {
   } else pos.push(a);
 }
 const read = (f) => (f ? fs.readFileSync(f, 'utf8') : undefined);
-// --day YYYY-MM-DD [--time HH:MM] → an ISO time in this Mac's time zone (default 19:00, when posts usually go out)
+// --day YYYY-MM-DD [--time HH:MM] → an ISO time in this computer's time zone (default 19:00, when posts usually go out)
 const planned = () => (opt.day ? new Date(`${opt.day}T${opt.time || '19:00'}:00`).toISOString() : undefined);
 
 async function call(p, method = 'GET', body, headers = {}) {
@@ -164,7 +164,8 @@ const run = {
     const dayN = open.filter((i) => i.scheduled_at && local(i.scheduled_at) === day).length;
     const n = dayN || open.length;
     await call('/api/ui/open', 'POST', { hash });
-    try { execFileSync('open', ['-a', CONFIG.appName]); } catch { execFileSync('open', [`${BASE.replace('127.0.0.1', 'localhost')}/${hash}`]); }
+    if (WIN) await (await import('../windows/names.mjs')).frontWindow(hash);
+    else try { execFileSync('open', ['-a', CONFIG.appName]); } catch { execFileSync('open', [`${BASE.replace('127.0.0.1', 'localhost')}/${hash}`]); }
     await new Promise((r) => setTimeout(r, 2500)); // a window that was just launched misses the first nudge
     await call('/api/ui/open', 'POST', { hash });
     console.log(`Opened ${CONFIG.appName} on Review: ${n} post${n === 1 ? '' : 's'} ${dayN ? `for ${day}` : 'waiting (none dated that day)'}${opt.client ? ` · ${opt.client}` : ''}`);
@@ -199,10 +200,14 @@ const run = {
     console.log(line(r));
   },
   restart() {
-    const script = new URL('./restart.sh', import.meta.url).pathname;
-    try { execFileSync('bash', [script, ...(opt.open ? ['--open'] : [])], { stdio: 'inherit' }); } catch { process.exit(1); }
+    const script = path.join(import.meta.dirname, WIN ? '../windows/restart.mjs' : 'restart.sh');
+    try { execFileSync(WIN ? process.execPath : 'bash', [script, ...(opt.open ? ['--open'] : [])], { stdio: 'inherit' }); } catch { process.exit(1); }
   },
-  async open() { execFileSync('open', [`${BASE.replace('127.0.0.1', 'localhost')}/#/today${pos[0] ? '?item=' + pos[0] : ''}`]); },
+  async open() {
+    const hash = `#/today${pos[0] ? '?item=' + pos[0] : ''}`;
+    if (WIN) await (await import('../windows/names.mjs')).openWindow(hash);
+    else execFileSync('open', [`${BASE.replace('127.0.0.1', 'localhost')}/${hash}`]);
+  },
 };
 
 async function upload(id, file) {

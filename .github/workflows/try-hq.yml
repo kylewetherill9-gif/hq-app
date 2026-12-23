@@ -1,0 +1,90 @@
+# Installs HQ on a clean Windows PC the way a new person does, and tries it for real. A Mac runs the same tries.
+name: Try HQ
+on:
+  push:
+    branches: [main, windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+        working-directory: José HQ # a space and an accent, like many real user folders
+    env:
+      HQ_NO_OPEN: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: José HQ
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: What is missing
+        run: powershell -ExecutionPolicy Bypass -File install.ps1 -Check; exit 0
+      - name: Install the tools
+        run: powershell -ExecutionPolicy Bypass -File install.ps1 -Tools
+      - name: Write the settings
+        run: node app/hq/test/demo-config.mjs
+      - name: Install HQ
+        run: powershell -ExecutionPolicy Bypass -File install.ps1
+      - name: The icon, the shortcuts and the service
+        run: node app/hq/test/installed.mjs
+      - name: The hq command, in cmd, PowerShell and Git Bash
+        run: |
+          $env:Path += ";$env:USERPROFILE\.local\bin"
+          cmd /c "hq status"; if ($LASTEXITCODE) { exit 1 }
+          hq status; if ($LASTEXITCODE) { exit 1 }
+          & "$env:ProgramFiles\Git\bin\bash.exe" -c "hq status"; if ($LASTEXITCODE) { exit 1 }
+          hq restart; exit $LASTEXITCODE
+      - name: Quick tests
+        run: node --test "app/hq/test/*.test.mjs"
+      - name: Photos, slides and every video edit
+        run: node app/hq/test/everything.mjs "$env:RUNNER_TEMP\made"
+      - name: Take HQ off again
+        run: |
+          powershell -ExecutionPolicy Bypass -File uninstall.ps1; if ($LASTEXITCODE) { exit 1 }
+          node app/hq/test/installed.mjs gone
+      - name: The server's log
+        if: always()
+        run: if (Test-Path app\hq\data\server.log) { Get-Content app\hq\data\server.log -Tail 60 -Encoding UTF8 }; exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: made-on-windows
+          path: ${{ runner.temp }}/made
+          if-no-files-found: ignore
+  editing-tools:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the tools
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File install.ps1 -Tools
+      - run: node app/hq/test/demo-config.mjs
+      - name: Captions and Edit with Claude
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File install.ps1 -Editing
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app/hq
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: brew install ffmpeg
+      - run: node test/demo-config.mjs
+      - run: npm ci --no-audit --no-fund && npm run check && npm run build
+      - run: npm test
+      - run: node test/everything.mjs
