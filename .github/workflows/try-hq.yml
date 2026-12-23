@@ -1,5 +1,8 @@
 # Installs HQ on a clean Windows PC the way a new person does, and tries it for real. A Mac runs the same tries.
 name: Try HQ
+concurrency: # a newer push takes the place of the test that is running
+  group: try-hq-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [main, windows]
@@ -30,10 +33,12 @@ jobs:
       - name: Write the settings
         run: node app/hq/test/demo-config.mjs
       - name: Install HQ
+        id: install
         run: powershell -ExecutionPolicy Bypass -File install.ps1
       - name: The icon, the shortcuts and the service
-        run: node app/hq/test/installed.mjs
+        run: node app/hq/test/installed.mjs "$env:RUNNER_TEMP\made\window.png"
       - name: The hq command, in cmd, PowerShell and Git Bash
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }} # one that fails doesn't hide the next
         run: |
           $env:Path += ";$env:USERPROFILE\.local\bin"
           cmd /c "hq status"; if ($LASTEXITCODE) { exit 1 }
@@ -41,10 +46,13 @@ jobs:
           & "$env:ProgramFiles\Git\bin\bash.exe" -c "hq status"; if ($LASTEXITCODE) { exit 1 }
           hq restart; exit $LASTEXITCODE
       - name: Quick tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }} # one that fails doesn't hide the next
         run: node --test "app/hq/test/*.test.mjs"
       - name: Photos, slides and every video edit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }} # one that fails doesn't hide the next
         run: node app/hq/test/everything.mjs "$env:RUNNER_TEMP\made"
       - name: Take HQ off again
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }} # one that fails doesn't hide the next
         run: |
           powershell -ExecutionPolicy Bypass -File uninstall.ps1; if ($LASTEXITCODE) { exit 1 }
           node app/hq/test/installed.mjs gone
@@ -72,6 +80,8 @@ jobs:
       - name: Captions and Edit with Claude
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File install.ps1 -Editing
+      - name: Real speech and a real beat
+        run: node app/hq/test/speech.mjs
   mac:
     runs-on: macos-latest
     timeout-minutes: 20
