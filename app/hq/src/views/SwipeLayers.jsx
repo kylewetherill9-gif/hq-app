@@ -5,21 +5,21 @@
 // The way a piece starts: pick a format → facts with sources → pick a look → build from its template.
 // Data: GET /api/swipe/formats, /api/swipe/formats/:id, /api/swipe/looks (server/formats.js; definitions in swipe/*.json).
 import { useEffect, useState } from 'react';
-import { Icon, Empty, useToast } from '../components/ui.jsx';
+import { Icon, Empty, Loading, useToast, tap } from '../components/ui.jsx';
 import { api, useLive, fmt } from '../lib/api.js';
 import { STAGES } from '../lib/meta.js';
 import { Pic, times, kindOf, isReel, dur } from './Swipe.jsx';
 import { StylePicksList } from './StylePicks.jsx';
 
 const TREND = {
-  rising: ['TrendingUp', 'Rising', 'Its posts from the last 60 days beat its older posts by a quarter or more'],
-  new: ['Sparkles', 'New', 'Only posted in the last 60 days'],
-  steady: ['MoveRight', 'Steady', 'Its last 60 days do about as well as before'],
-  cooling: ['TrendingDown', 'Cooling', 'Its posts from the last 60 days do worse than its older ones'],
+  rising: ['TrendingUp', 'Working now', 'Its posts from the last 60 days beat the rest of the library by a quarter or more'],
+  steady: ['MoveRight', 'About average', 'Its last 60 days do about as well as the rest of the library'],
+  cooling: ['TrendingDown', 'Weaker now', 'Its posts from the last 60 days do worse than the rest of the library'],
   quiet: ['Minus', 'Quiet', 'Fewer than 3 posts in the last 60 days'],
 };
 const KINDS = [['', 'All'], ['reel', 'Reels'], ['carousel', 'Carousels']];
-const kindWord = { reel: 'reels', carousel: 'carousels', image: 'photos' };
+const kindWord = { reel: 'reel', carousel: 'carousel', image: 'photo' };
+const many = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const first = (n = '') => n.split(' ')[0];
 const stageLabel = (s) => STAGES[s]?.label || s;
 
@@ -60,25 +60,25 @@ export function FormatsView({ file, onOpen, editItem, clients, openId, setOpenId
   const { data } = useLive(`/api/swipe/formats?file=${file}`);
   if (openId) return <FormatDetail id={openId} file={file} onBack={() => setOpenId(null)} onOpen={onOpen} editItem={editItem} clients={clients} />;
   if (!data) return <div className="page"><div className="card"><Empty icon="Loader" title="Loading" /></div></div>;
-  if (!data.formats.length) return <div className="page"><div className="card"><Empty icon="Shapes" title="No formats yet" sub="A format is a repeatable idea, found in captions by a pattern. Add one to swipe/formats.json (copy the _example there) and the posts that match show up here, with which formats are rising." /></div></div>;
+  if (!data.formats.length) return <div className="page"><div className="card"><Empty icon="Shapes" title="No formats yet" sub="A format is a repeatable idea, found in captions by a pattern. Add one to swipe/formats.json (copy the _example there) and the posts that match show up here, with which ones work now." /></div></div>;
   return (
     <div className="page fl-page">
       <p className="faint fl-note">
-        Repeatable ideas that work as reels or carousels. {fmt(data.posts - data.untagged)} of the {fmt(data.posts)} posts here are tagged by their caption.
-        Rising = its posts from the last {data.recentDays} days beat its older ones. The × is the median post against its account's usual.
+        Ideas you can use again and again, found by the words in {fmt(data.posts - data.untagged)} of {fmt(data.posts)} captions.
+        Working now = its posts from the last {data.recentDays} days beat the rest of the library. The × is its middle recent post against that account's usual.
       </p>
       <div className="fl-grid">
         {data.formats.map((f) => (
-          <div key={f.id} className="card fl-card" onClick={() => setOpenId(f.id)}>
+          <div key={f.id} className="card fl-card" {...tap(() => setOpenId(f.id))}>
             <div className="fl-strip">{f.examples.map((p) => <Poster key={p.code} p={p} onOpen={(code) => onOpen(code, f.examples.map((x) => x.code))} />)}</div>
             <div className="fl-body">
               <div className="fl-row"><Trend t={f.stats.trend} />{f.ours > 0 && <span className="chip sm" title="Our cards in this format"><Icon name="Check" size={11} />{f.ours} ours</span>}</div>
               <h3>{f.name}</h3>
               <p className="faint">{f.pattern}</p>
               <div className="fl-nums">
-                <span><b>{fmt(f.stats.posts)}</b> posts</span>
-                <span title="The middle post against its account's usual"><b>{f.stats.median ?? '–'}×</b> median</span>
-                <span title="Posts at 5× their account's usual or more"><b>{f.stats.hits}</b> hits</span>
+                <span><b>{fmt(f.stats.posts)}</b> post{f.stats.posts === 1 ? '' : 's'}</span>
+                <span title="The middle post of the last 60 days against its account's usual"><b>{f.stats.recentMedian ?? '–'}×</b> usual lately</span>
+                <span title="Posts at 5× their account's usual or more"><b>{f.stats.hits}</b> hit{f.stats.hits === 1 ? '' : 's'}</span>
                 <span><b>{f.stats.recent}</b> in 60 days</span>
               </div>
             </div>
@@ -91,20 +91,21 @@ export function FormatsView({ file, onOpen, editItem, clients, openId, setOpenId
 
 function FormatDetail({ id, file, onBack, onOpen, editItem, clients }) {
   const [kind, setKind] = useState('');
-  const { data, reload } = useLive(`/api/swipe/formats/${id}?file=${file}${kind ? `&kind=${kind}` : ''}`);
+  const { data, error, reload } = useLive(`/api/swipe/formats/${id}?file=${file}${kind ? `&kind=${kind}` : ''}`);
   const [pick, setPick] = useState([]);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   useEffect(() => { window.scrollTo(0, 0); }, [id]);
-  if (!data) return <div className="page"><div className="card"><Empty icon="Loader" title="Loading" /></div></div>;
+  if (!data) return <div className="page"><div className="card"><Loading error={error} retry={reload}>{onBack && <button className="btn" onClick={onBack}>Back</button>}</Loading></div></div>;
   if (data.error) return <div className="page"><div className="card"><Empty icon="SearchX" title={data.error} /></div></div>;
   const s = data.stats;
-  const pool = clients.list.filter((c) => (file === 'house' ? c.house : !c.house));
+  const pool = [...clients.list].sort((a, b) => (b.house ? 1 : 0) - (a.house ? 1 : 0));
   const make = async () => {
     setBusy(true);
     try {
-      const r = await api(`/api/swipe/formats/${id}/make`, { method: 'POST', body: { clients: pick, kind } });
-      toast(`${r.made.length} idea card${r.made.length === 1 ? '' : 's'} made`);
+      const r = await api(`/api/swipe/formats/${id}/make`, { method: 'POST', body: { clients: pick, kind, file } });
+      if (r.error) throw new Error(r.error);
+      toast(r.made.length === 1 ? 'Idea made' : `${r.made.length} ideas made`, 'ok', r.made.length === 1 && editItem ? { label: 'Open', run: () => editItem(r.made[0].id) } : undefined);
       setPick([]); reload();
     } catch (e) { toast(e.message, 'err'); } finally { setBusy(false); }
   };
@@ -114,17 +115,17 @@ function FormatDetail({ id, file, onBack, onOpen, editItem, clients }) {
       <button className="btn sm ghost fl-back" onClick={onBack}><Icon name="ChevronLeft" size={14} />All formats</button>
       <div className="fl-head">
         <div>
-          <div className="fl-row"><Trend t={s.trend} /><span className="faint">{Object.entries(s.kinds).map(([k, n]) => `${n} ${kindWord[k] || k}`).join(' · ')} · {s.accounts} accounts</span></div>
+          <div className="fl-row"><Trend t={s.trend} /><span className="faint">{Object.entries(s.kinds).map(([k, n]) => many(n, kindWord[k] || k)).join(' · ')} · {many(s.accounts, 'account')}</span></div>
           <h2>{data.name}</h2>
           <p className="muted">{data.pattern}</p>
           {data.how && <p className="fl-how"><Icon name="ListChecks" size={14} />{data.how}</p>}
           {data.why && <p className="fl-how"><Icon name="TrendingUp" size={14} />{data.why}</p>}
         </div>
         <div className="card fl-band">
-          <div><b>{s.median ?? '–'}×</b><i>median</i></div>
-          <div><b>{s.hits}</b><i>at 5×+</i></div>
-          <div><b>{s.recentMedian ?? '–'}×</b><i>last 60 days</i></div>
-          <div><b>{s.olderMedian ?? '–'}×</b><i>before</i></div>
+          <div><b>{s.recentMedian ?? '–'}×</b><i>usual, last 60 days</i></div>
+          <div><b>{s.recent}</b><i>in 60 days</i></div>
+          <div><b>{fmt(s.posts)}</b><i>in the library</i></div>
+          <div><b>{s.hits}</b><i>at 5× or more</i></div>
         </div>
       </div>
       <div className="card fl-make">
@@ -132,22 +133,22 @@ function FormatDetail({ id, file, onBack, onOpen, editItem, clients }) {
         <div className="fl-pick">
           {pool.map((c) => (
             <button key={c.slug} className={`chip ${pick.includes(c.slug) ? 'on' : ''}`} onClick={() => setPick(pick.includes(c.slug) ? pick.filter((x) => x !== c.slug) : [...pick, c.slug])}>
-              {pick.includes(c.slug) && <Icon name="Check" size={12} />}{first(c.name)}
+              {pick.includes(c.slug) && <Icon name="Check" size={12} />}{c.name}
             </button>
           ))}
         </div>
-        <button className="btn primary sm" disabled={!pick.length || busy} onClick={make}><Icon name="Sparkles" size={14} />{busy ? 'Making…' : 'Make idea cards'}</button>
+        <button className="btn primary sm" disabled={!pick.length || busy} onClick={make}><Icon name="Sparkles" size={14} />{busy ? 'Making…' : pick.length > 1 ? `Make ${pick.length} ideas` : 'Make the idea'}</button>
       </div>
       {data.ours.length > 0 && <section><h3 className="fl-h3">Ours</h3><Ours list={data.ours} editItem={editItem} /></section>}
       <section>
         <div className="fl-row fl-h3row">
-          <h3 className="fl-h3">In the swipe file · {fmt(data.total)}</h3>
+          <h3 className="fl-h3">In Trending · {fmt(data.total)}</h3>
           <div className="seg">{KINDS.map(([k, l]) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{l}</button>)}</div>
         </div>
         {!data.posts.length ? <div className="card"><Empty icon="SearchX" title="None of this kind yet" /></div> : (
           <div className="sb-grid">
             {data.posts.map((p) => (
-              <div key={p.code} className="sb-tile" onClick={() => onOpen(p.code, codes)}>
+              <div key={p.code} className="sb-tile" {...tap(() => onOpen(p.code, codes))}>
                 <Poster p={p} onOpen={() => onOpen(p.code, codes)} />
                 <div className="sb-info">
                   <div className="sb-u"><b>@{p.username}</b>{p.wonder && <span title="A viral hit"><Icon name="Zap" size={12} /></span>}</div>
@@ -169,10 +170,10 @@ export function LooksView({ onOpen, editItem, clients }) {
   return (
     <div className="page fl-page">
       <div className="fl-row fl-h3row">
-        <p className="faint fl-note">Styles we copied from the swipe file, each with the template the next one starts from and the clients it's approved for. A new piece picks a look here before anyone designs from scratch.</p>
+        <p className="faint fl-note">Styles we copied from Trending, each with the template the next one starts from and the clients it's approved for. A new piece picks a look here before anyone designs from scratch.</p>
         <div className="seg">{[['', 'All'], ...clients.list.map((c) => [c.slug, first(c.name)])].map(([k, l]) => <button key={k} className={client === k ? 'on' : ''} onClick={() => setClient(k)}>{l}</button>)}</div>
       </div>
-      {!data.looks.length && <div className="card"><Empty icon="Palette" title={client ? 'No looks for this one yet' : 'No looks yet'} sub={client ? undefined : 'A look is a visual style you copy from the swipe file, with its template. Add one to swipe/looks.json (copy the _example there).'} /></div>}
+      {!data.looks.length && <div className="card"><Empty icon="Palette" title={client ? 'No looks for this one yet' : 'No looks yet'} sub={client ? undefined : 'A look is a visual style you copy from Trending, with its template. Add one to swipe/looks.json (copy the _example there).'} /></div>}
       <div className="lk-list">
         {data.looks.map((l) => {
           const codes = l.refs.filter((r) => !r.missing).map((r) => r.code);
@@ -195,10 +196,10 @@ export function LooksView({ onOpen, editItem, clients }) {
               </div>
               <div className="lk-rows">
                 {l.refs.length > 0 && (
-                  <div><i className="lk-lbl">From the swipe file</i>
+                  <div><i className="lk-lbl">From Trending</i>
                     <div className="lk-strip">
                       {l.refs.map((r) => r.missing
-                        ? <a key={r.code} className="fl-poster miss" href={r.url} target="_blank" rel="noreferrer"><Icon name="Instagram" size={20} /></a>
+                        ? <a key={r.code} className="fl-poster miss" href={r.url} target="_blank" rel="noreferrer" aria-label="Open on Instagram"><Icon name="Instagram" size={20} /></a>
                         : <Poster key={r.code} p={r} onOpen={(code) => onOpen(code, codes)} />)}
                     </div>
                   </div>
@@ -243,7 +244,7 @@ export function RemixView({ onOpen, editItem }) {
     setBusy(null);
   };
   if (!data) return <div className="page"><div className="card"><Empty icon="Loader" title="Loading" /></div></div>;
-  if (!data.groups.length) return <div className="page"><div className="card"><Empty icon="Sparkles" title="Nothing made yet" sub="When the morning remix run is set up, it takes the swipe file's best new carousels and makes one for each client. They show up here, beside the post they came from." /></div></div>;
+  if (!data.groups.length) return <div className="page"><div className="card"><Empty icon="Sparkles" title="Nothing made yet" sub="When the morning remix run is set up, it takes Trending's best new carousels and makes one for each client. They show up here, beside the post they came from." /></div></div>;
   let lastRun = null;
   return (
     <div className="page rx">

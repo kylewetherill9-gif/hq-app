@@ -1,0 +1,136 @@
+/* Home: pills across the top (most urgent on the left), one thing to do next, the week beside it, then the rows. */
+.hm { container: home / inline-size; }
+.topbar:not(.solid) { background: none; } /* the shading was for the old full-width picture; it dimmed the title */
+.hm-head { height: var(--top); margin-top: calc(-1 * var(--top)); padding: 0 var(--edge); display: flex; align-items: baseline; gap: 12px; }
+.hm-head h1 { font-size: 28px; line-height: var(--top); font-weight: 500; letter-spacing: -0.02em; }
+.hm-head span { font-size: 14px; color: var(--text-3); }
+
+.hm-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px var(--edge) 20px; }
+.hm-soon { display: contents; } /* what's coming and how the week goes: one row to swipe on the phone */
+.hm-pill { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line);
+  color: var(--text-2); font-size: 14px; line-height: 20px; white-space: nowrap; transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.hm-pill svg { flex: none; }
+.hm-thin { display: none; }
+.hm-pill b { color: var(--text); font-weight: 500; }
+button.hm-pill:hover, a.hm-pill:hover { background: var(--raised); color: var(--text); }
+.hm-pill.need svg { color: var(--accent-ink); }
+.hm-pill.bad svg, .hm-pill.bad b { color: var(--bad); }
+.hm-pill.on, .hm-pill.on:hover { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
+.hm-pill.on b, .hm-pill.on svg { color: var(--primary-ink); }
+
+.hm-grid { padding: 0 var(--edge); display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); gap: 16px; }
+.hm-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.hm-col:first-child .hm-anchor { flex: 1; display: flex; min-height: 520px; }
+.hm-anchor { scroll-margin-top: calc(var(--top) + 8px); }
+.hm-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); min-width: 0; }
+.hm-card-h { display: flex; align-items: center; gap: 4px; height: 52px; padding: 0 12px 0 20px; }
+.hm-card-h h3 { flex: 1; font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: -0.01em; }
+.hm-card-h .mono { font-family: var(--mono); font-size: 12px; color: var(--text-3); margin-right: 4px; }
+.hm-more { height: 32px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-3); transition: color var(--t-fast) var(--ease); }
+.hm-more:hover { color: var(--text); }
+
+/* do next */
+.hm-do { flex: 1; display: flex; flex-direction: column; }
+.hm-do-b { flex: 1; display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 24px; padding: 4px 20px 20px; align-items: start; animation: rise var(--t-enter) var(--ease); }
+.hm-frame { position: relative; grid-row: 1 / 3; width: 100%; aspect-ratio: 4/5; border-radius: var(--r); overflow: hidden; background: var(--raised); cursor: pointer; }
+.hm-frame img, .hm-frame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hm-frame video { opacity: 0; transition: opacity 600ms var(--ease); } .hm-frame video.on { opacity: 1; }
+.hm-frame .ph-ic { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-3); }
+.hm-frame .hm-shot { place-content: center; justify-items: center; text-align: center; gap: 4px; padding: 16px; }
+.hm-shot b { margin-top: 8px; font-size: 16px; line-height: 20px; font-weight: 500; color: var(--text); } .hm-shot i { font-style: normal; font-size: 13px; line-height: 20px; }
+.hm-frame .tag { position: absolute; bottom: 8px; right: 8px; } /* the hook sits at the top */
+.hm-frame.v { aspect-ratio: 9/16; }
+.hm-do-t { min-width: 0; }
+.hm-do-f { min-width: 0; }
+.hm-why { display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; color: var(--text-2); }
+.hm-why svg { flex: none; }
+.hm-why.need svg { color: var(--accent-ink); } .hm-why.bad, .hm-why.bad svg { color: var(--bad); }
+.hm-do h2 { margin-top: 8px; font-size: 28px; line-height: 32px; font-weight: 500; letter-spacing: -0.02em; text-wrap: balance; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.hm-meta { margin-top: 8px; font-size: 13px; color: var(--text-3); }
+.hm-do p { margin-top: 12px; font-size: 14px; line-height: 20px; color: var(--text-2); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.hm-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.hm-stage { padding-top: 20px; display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--text-3); }
+.hm-stage .pline { width: 96px; }
+.hm-strip { display: flex; gap: 6px; padding: 12px 20px 16px; border-top: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; position: relative; }
+.hm-strip::-webkit-scrollbar { display: none; }
+.hm-strip button { position: relative; flex: none; width: 40px; height: 50px; border-radius: var(--r-sm); overflow: hidden; background: var(--raised); display: grid; place-items: center; color: var(--text-3); opacity: 0.5; transition: opacity var(--t-fast) var(--ease); }
+.hm-strip button:hover { opacity: 0.85; }
+.hm-strip button.on { opacity: 1; box-shadow: inset 0 0 0 2px var(--text); }
+.hm-strip button.on img { padding: 3px; border-radius: 6px; }
+.hm-strip img { width: 100%; height: 100%; object-fit: cover; }
+.hm-strip .bad { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 3px; background: var(--bad); }
+.hm-do.clear { align-items: flex-start; justify-content: center; padding: 40px 32px; }
+.hm-do.clear h2 { margin-top: 16px; }
+
+/* next 7 days. Side by side, the left column sets the height: a long week scrolls inside its card, updates take what's left. */
+.hm-col:last-child { height: 0; min-height: 100%; }
+.hm-week { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.hm-week .hm-card-h { flex: none; }
+.hm-days { list-style: none; padding: 0 12px 12px; overflow-y: auto; min-height: 0; }
+.hm-days li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
+.hm-days li:first-child { border-top: 0; }
+.hm-days .d { display: flex; flex-direction: column; justify-content: center; height: 40px; padding-left: 8px; }
+.hm-days .d i { font-style: normal; font-size: 11px; line-height: 14px; color: var(--text-3); }
+.hm-days .d b { font-size: 16px; line-height: 20px; font-weight: 500; }
+.hm-days .today .d i, .hm-days .today .d b { color: var(--accent-ink); }
+.hm-dayposts { display: flex; flex-direction: column; min-width: 0; }
+.hm-dayposts button { display: grid; grid-template-columns: 28px minmax(0, 1fr) 40px; align-items: center; gap: 12px; min-height: 40px; padding: 2px 8px 2px 4px; border-radius: var(--r); text-align: left; transition: background-color var(--t-fast) var(--ease); }
+.hm-dayposts button:hover { background: var(--raised); }
+.hm-dayposts .im { width: 28px; height: 35px; border-radius: var(--r-xs); overflow: hidden; background: var(--raised); display: grid; place-items: center; color: var(--text-3); }
+.hm-dayposts .im img { width: 100%; height: 100%; object-fit: cover; }
+.hm-dayposts .tx b { display: block; font-size: 13px; line-height: 18px; font-weight: 500; }
+.hm-dayposts .tx i { display: block; font-style: normal; font-size: 12px; line-height: 16px; color: var(--text-3); }
+.hm-dayposts .open { display: flex; gap: 8px; font-size: 13px; color: var(--text-3); padding-left: 10px; }
+.hm-dayposts .open:hover { color: var(--text); }
+
+/* updates fill whatever height is left beside the left column */
+.hm-upd { flex: 1 0 184px; display: flex; flex-direction: column; }
+.hm-upd .feed { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 20px 12px; }
+.hm-upd .feed .ev { flex: none; } .hm-upd .feed .ev .tx { font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.hm-who { height: 32px; padding: 0 4px; border: 0; background: transparent; color: var(--text-3); font-size: 13px; cursor: pointer; }
+.hm-who:hover { color: var(--text); }
+
+.hm-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 16px 0; transition: background-color var(--t-fast) var(--ease); }
+a.hm-nums[href]:hover { background: var(--raised); }
+.hm-nums > div { padding: 0 20px; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+.hm-nums > div:first-child { border-left: 0; }
+.hm-nums .l { font-size: 13px; color: var(--text-2); }
+.hm-nums b { font-size: 24px; line-height: 32px; font-weight: 500; letter-spacing: -0.01em; }
+.hm-nums .c { font-size: 12px; line-height: 16px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-nums .c.up { color: var(--good); } .hm-nums .c.down { color: var(--bad); }
+
+.rows.hm-rows { margin-top: 40px; }
+.tr-post { flex: none; width: 200px; display: flex; flex-direction: column; gap: 8px; scroll-snap-align: start; }
+.tr-post .poster { width: 100%; display: block; }
+.tr-post .btn { width: 100%; }
+
+/* One column when Home itself is narrow (a small window, or a phone): do next, the week, the numbers, updates. */
+@container home (max-width: 940px) {
+  .hm-grid { grid-template-columns: minmax(0, 1fr); }
+  .hm-col { display: contents; }
+  .hm-col:first-child .hm-anchor { min-height: 0; }
+  .hm-frame.v { aspect-ratio: 4/5; }
+  .hm-nums { order: 1; } .hm-upd { order: 2; flex: none; } .hm-upd .feed { flex: none; max-height: 320px; }
+}
+@media (max-width: 720px) {
+  .hm-head { height: auto; margin-top: 0; padding-top: 4px; }
+  .hm-head h1 { font-size: 24px; line-height: 32px; }
+  .hm-pills { padding: 12px var(--edge) 16px; }
+  .hm-soon { display: flex; gap: 8px; flex: 0 0 calc(100% + 2 * var(--edge)); margin: 0 calc(-1 * var(--edge)); padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none; }
+  .hm-soon::-webkit-scrollbar { display: none; } .hm-soon > .hm-pill { flex: none; }
+  .hm-pill { height: 36px; font-size: 13px; gap: 6px; padding: 0 12px 0 10px; }
+  .hm-wide { display: none; } .hm-thin { display: inline; }
+  .hm-pill.first { order: -2; } .hm-pill.second { order: -1; }
+  .hm-card-h { padding-left: 16px; }
+  .hm-do-b { grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; padding: 4px 16px 16px; }
+  .hm-frame { grid-row: 1; } .hm-do-f { grid-column: 1 / -1; }
+  .hm-do h2 { font-size: 20px; line-height: 24px; }
+  .hm-do p { -webkit-line-clamp: 3; }
+  .hm-acts { margin-top: 16px; }
+  .hm-strip { padding: 12px 16px; }
+  .hm-nums { grid-template-columns: 1fr 1fr; row-gap: 16px; }
+  .hm-nums > div { padding: 0 16px; } .hm-nums > div:nth-child(odd) { border-left: 0; }
+  .hm-upd .feed { padding: 0 16px 12px; }
+  .rows.hm-rows { margin-top: 32px; }
+  .tr-post { width: 148px; }
+}

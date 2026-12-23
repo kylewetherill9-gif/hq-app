@@ -31,7 +31,8 @@ export function swapIn(id, opts = {}) {
   if (!b) return null;
   if (LOCKED.has(b.stage)) return { error: 'Already in Cook or posted' };
   day ||= b.meta?.bench?.beats?.day;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return { error: 'Pick a day: drag it onto the calendar' };
+  const real = /^\d{4}-\d{2}-\d{2}$/.test(day || '') && new Date(`${day}T12:00`);
+  if (!real || Number.isNaN(+real) || ymd(real) !== day) return { error: 'Pick a day: drag it onto the calendar' };
   if (day < ymd(new Date())) return { error: 'That day has passed' };
   const client = parseProfile(b.client);
   const others = listItems().filter((i) => i.client === b.client && i.id !== id && dayOf(i.scheduled_at) === day && i.stage !== 'killed')

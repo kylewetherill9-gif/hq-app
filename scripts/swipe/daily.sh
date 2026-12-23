@@ -12,7 +12,8 @@ S="python3 scripts/swipe/swipe.py"
 echo "=== swipe daily $(date '+%Y-%m-%d %H:%M') ==="
 $S watchlist
 $S own
-# Watchlist through treg: each account's newest 12 posts + 12 reels. No covers: HQ streams every cover from Instagram.
+# Watchlist through treg: each account's newest 12 posts + 12 reels, and a small copy of each new cover (the links come
+# with the posts, so it costs no extra calls). HQ shows those; it only asks Instagram itself for older covers.
 # treg_pull.py stops with a clear note (shown in HQ) when treg isn't installed or the balance is empty.
 WATCHED=$(python3 -c "import sqlite3,sys; c=sqlite3.connect('app/hq/data/swipe.db'); print(c.execute(\"SELECT COUNT(*) FROM accounts WHERE on_watchlist=1 OR grp='own'\").fetchone()[0])" 2>/dev/null || echo 0)
 if [ "$WATCHED" = "0" ]; then
@@ -20,7 +21,7 @@ if [ "$WATCHED" = "0" ]; then
 else
   FIT=()
   [ -f swipe/fit.json ] && FIT=(--fit swipe/fit.json)
-  python3 scripts/swipe/treg_pull.py --pages 1 --reel-pages 1 --covers 0 "${FIT[@]+"${FIT[@]}"}" || echo "watchlist: treg pull stopped (see above); carrying on"
+  python3 scripts/swipe/treg_pull.py --pages 1 --reel-pages 1 --covers 24 "${FIT[@]+"${FIT[@]}"}" || echo "watchlist: treg pull stopped (see above); carrying on"
 fi
 # Optional extra collectors, only when the script and its token are both there.
 if [ -f scripts/swipe/meta_pull.py ] && grep -q '^SWIPE_IG_TOKEN=' app/hq/.env .env 2>/dev/null; then python3 scripts/swipe/meta_pull.py "$@" || echo "watchlist: Meta pull refused; carrying on"; fi

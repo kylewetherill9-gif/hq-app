@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon, useToast } from '../components/ui.jsx';
 import { api } from '../lib/api.js';
 import { SwipePostViewer } from './Swipe.jsx';
+import { useBack } from '../lib/back.js';
 
 const VERDICT = { works: ['Works', 'good'], variant: ['Your look, new colour', 'good'], current: ['What the card has now', 'warn'], didnt: ["Didn't work", 'bad'] };
 
@@ -14,6 +15,9 @@ export function StylePicksList({ picks, reload, openItem }) {
   const [open, setOpen] = useState(null);
   const [post, setPost] = useState(null); // { code, list }: a reference open in the swipe file's player
   const [editing, setEditing] = useState(null); // { pick, m }: a slide open in the editor
+  useBack(open, () => setOpen(null));
+  useBack(editing, () => setEditing(null));
+  useBack(post, () => setPost(null));
   if (!picks?.length) return null;
   return (
     <div className="sp-page">
@@ -259,7 +263,7 @@ function EditSlide({ slug, pick, m, onClose, onSaved }) {
                 <div className="sp-edit-size">
                   <span className="muted">Size</span>
                   <button className="btn sm ghost" onClick={() => setBox(i, { size: Math.max(24, Math.round(b.size) - 2) })} aria-label="Smaller"><Icon name="Minus" size={14} /></button>
-                  <input type="range" min={40} max={130} step={0.5} value={b.size} onChange={(e) => setBox(i, { size: +e.target.value })} />
+                  <input className="range" type="range" aria-label="Size" min={40} max={130} step={0.5} value={b.size} onChange={(e) => setBox(i, { size: +e.target.value })} />
                   <button className="btn sm ghost" onClick={() => setBox(i, { size: Math.min(200, Math.round(b.size) + 2) })} aria-label="Bigger"><Icon name="Plus" size={14} /></button>
                   <span className="sp-edit-n">{Math.round(b.size)}</span>
                 </div>

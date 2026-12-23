@@ -49,10 +49,25 @@ export async function ig(pathname, { method = 'GET', params = {}, json, tokenOve
   }
   if (method !== 'POST' || json) for (const [k, v] of Object.entries(params)) if (v !== undefined) url.searchParams.set(k, String(v));
   const res = await fetch(url, init);
+  noteUsage(res.headers.get('x-app-usage'));
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) throw new IGError(data.error, res.status);
   return data;
 }
+
+// Meta's app-wide budget (your Meta app, shared by every account and token): each Graph response reports the hour's
+// use in x-app-usage as percentages of calls, CPU time and processing time. Past 100 every call fails with code 4, so
+// optional reads (the client spaces, igspaces.js) hold off while it runs high and the house account keeps syncing.
+let usage = { pct: 0, at: 0 };
+function noteUsage(header) {
+  if (!header) return;
+  try {
+    const u = JSON.parse(header);
+    usage = { pct: Math.max(u.call_count || 0, u.total_cputime || 0, u.total_time || 0), at: Date.now() };
+  } catch {}
+}
+// The last reading, or 0 when none came in the last 15 minutes (the budget is a rolling hour, so an old reading says little).
+export const appUsage = () => (Date.now() - usage.at < 15 * 60e3 ? usage.pct : 0);
 
 // Follow `paging.next` up to `max` rows.
 export async function igAll(pathname, params, max = 100, acct) {

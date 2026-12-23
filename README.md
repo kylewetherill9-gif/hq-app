@@ -1,13 +1,26 @@
 # HQ: your content command center
 
-HQ is an app for your Mac. It shows every post you're making, for you and your clients, as big pictures on a calendar. You can watch each video, read its caption for every platform, and approve it. It also has an Instagram inbox and a **swipe file**: every night it finds the posts that are doing best in your niche, so you always know what to make next.
+HQ is an app for your Mac that runs your social media in one place. Plan posts on a calendar, write scripts, trim videos, edit slides, answer comments, see what's trending in your niche, and approve every post before it goes out.
 
-It runs on your own Mac. Nothing goes to anyone else.
+This is a blank copy. There are no accounts, posts or keys in it. Everything you add stays on your own Mac.
+
+![HQ's Home screen](docs/home.jpg)
+
+## What's inside
+- **Home:** what needs you today, what's next, and your week's goal.
+- **Pipeline and Planner:** every post from idea to live, on a board and on a calendar.
+- **Editing:** Trim for videos, a slide editor for carousels, and Edit with Claude for everything else. You see a preview before anything changes.
+- **Scripts:** a shot list and a film mode for your phone.
+- **Inbox:** comments and DMs from the accounts you connect.
+- **Trending:** the posts doing best in your niche, and your own take on any of them.
 
 ## What you need
-- A Mac (MacBook or iMac) on macOS 13 or newer.
+- A Mac (MacBook or iMac) on macOS 13 or newer. HQ doesn't run on Windows.
 - The **Claude** app with a paid plan (Pro or Max): https://claude.ai/download
-- About 30 minutes for setup.
+- **Google Chrome**, which HQ uses to draw slides.
+- About 30 minutes for setup, and 2 GB of free space.
+
+Optional, and each has its own cost: Cook (posts for you) and Treg (finds the trending posts, about $0.30 to $0.60 a night).
 
 ## How to install it (5 steps)
 
@@ -16,7 +29,7 @@ It runs on your own Mac. Nothing goes to anyone else.
 3. **Open the folder in Claude Code.** In the Claude app, click **Code** at the top, then pick the `HQ` folder.
 4. **Paste this one sentence** and press Enter:
 
-   > Install HQ from https://github.com/andrewdias-source/hq-starter into this folder and set it up for me. Follow SETUP.md step by step.
+   > Install HQ from https://github.com/kylewetherill9-gif/hq-app into this folder and set it up for me. Follow SETUP.md step by step.
 
 5. **Answer Claude's questions**, one at a time. When it asks you to do something (like click **Allow**, or type your Mac password), do it and type `done`.
 
@@ -29,3 +42,6 @@ Using Codex instead of Claude? Open the `HQ` folder in the Codex app and paste t
 - **Make content:** talk to Claude Code in the `HQ` folder ("make 3 carousel ideas for this week"). What it makes shows up in HQ for you to approve.
 - **Nothing ever posts without you.** Only you approve or schedule, from the app.
 - **Something looks wrong?** Tell Claude Code what you see. It can fix and restart HQ for you (`hq restart`).
+
+## Credits
+Built on [hq-starter](https://github.com/andrewdias-source/hq-starter) by Andrew Dias. The other projects HQ uses are listed in [NOTICE.md](app/hq/third-party/NOTICE.md).

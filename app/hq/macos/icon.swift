@@ -17,8 +17,7 @@ NSBezierPath(roundedRect: tile, xRadius: 185, yRadius: 185).fill()
 let font = NSFont.systemFont(ofSize: 560, weight: .bold)
 let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
 let str = NSAttributedString(string: letter, attributes: attrs)
-let b = str.boundingRect(with: NSSize(width: S, height: S), options: [.usesLineFragmentOrigin])
-let capH = font.capHeight
-str.draw(at: NSPoint(x: tile.midX - b.width / 2, y: tile.midY - capH / 2 + font.descender * 0 - (b.height - font.ascender + font.descender) / 2 + font.descender * -1 - capH * 0.02 - (font.ascender - capH) / 2 + (font.ascender - capH) / 2 - font.descender))
+// Centered by the letter itself: its height above the baseline, not the line box around it.
+str.draw(at: NSPoint(x: tile.midX - str.size().width / 2, y: tile.midY - font.capHeight / 2 + font.descender))
 NSGraphicsContext.restoreGraphicsState()
 try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))

@@ -14,6 +14,7 @@ export default function CoverPicker({ item, onChange, disabled }) {
   const [frames, setFrames] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  const working = useRef(false); // a double click sets the cover once
   const [sec, setSec] = useState(meta.coverSec ?? 0);
   const vid = useRef();
   const fileRef = useRef();
@@ -29,10 +30,12 @@ export default function CoverPicker({ item, onChange, disabled }) {
 
   if (!v) return null;
   const pick = async (s, source) => {
+    if (working.current) return;
+    working.current = true;
     setBusy(true);
     try { await api(`/api/items/${item.id}/cover`, { method: 'POST', body: { sec: s, source } }); onChange?.(); toast('Cover set'); }
     catch (e) { toast(e.message, 'err'); }
-    setBusy(false);
+    setBusy(false); working.current = false;
   };
   const upload = async (f) => {
     if (!f) return;
@@ -41,8 +44,9 @@ export default function CoverPicker({ item, onChange, disabled }) {
     catch (e) { toast(e.message, 'err'); }
     setBusy(false);
   };
-  const clear = async () => { await api(`/api/items/${item.id}/cover`, { method: 'DELETE' }); onChange?.(); };
-  const scrub = (s) => { setSec(s); if (vid.current) vid.current.currentTime = s; };
+  const clear = async () => { try { await api(`/api/items/${item.id}/cover`, { method: 'DELETE' }); onChange?.(); } catch (e) { toast(e.message, 'err'); } };
+  const want = useRef(null); // the frame asked for while the last jump was still under way
+  const scrub = (s) => { setSec(s); const v = vid.current; if (!v) return; if (v.seeking) want.current = s; else v.currentTime = s; };
   const chosen = meta.coverSource ? meta : null;
   const near = (a, b) => a != null && b != null && Math.abs(a - b) < 0.05;
 
@@ -71,7 +75,7 @@ export default function CoverPicker({ item, onChange, disabled }) {
 
       {tab === 'frame' && (
         <div className="cover-frame">
-          <video ref={vid} src={mediaUrl(item.id, vi, v)} muted playsInline preload="auto" onLoadedMetadata={(e) => { e.currentTarget.currentTime = sec; }} />
+          <video ref={vid} src={mediaUrl(item.id, vi, v)} muted playsInline preload="auto" onLoadedMetadata={(e) => { e.currentTarget.currentTime = sec; }} onSeeked={(e) => { const s = want.current; want.current = null; if (s != null) e.currentTarget.currentTime = s; }} />
           <div className="cover-scrub">
             <div className="cover-film">{(frames || []).map((f) => <img key={f.sec} src={thumbSrc(f.thumb)} alt="" />)}</div>
             <input type="range" min={0} max={Math.max(0.1, (v.duration || 1) - 0.05)} step={1 / 30} value={sec} onChange={(e) => scrub(+e.target.value)} aria-label="Cover frame" />

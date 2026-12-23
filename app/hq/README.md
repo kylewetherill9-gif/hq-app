@@ -5,14 +5,20 @@ The Mac app in the Dock: every post you and Claude make, in one place to watch, 
 | Screen | What it shows |
 |---|---|
 | **Home** | A billboard with the post that needs you most, then rows: Needs you, Pick up where you left off, Up next, one row per client, Live |
+| **Pipeline** | Every post by step: idea, script, make, review, ready, scheduled, live |
+| **Planner** | The month and week, open slots, film days, **Fix the week** when posts slipped |
 | **Scripts** | Talking-video scripts, one a day, with Filmed it |
 | **Inbox** | Instagram DMs and comments, with a 24-hour reply timer and quick replies (needs the Meta app: SETUP.md step 7) |
-| **Swipe file** | Top posts in your niche, scored against each account's usual numbers (`data/swipe.db`, filled nightly by `scripts/swipe/`) |
-| **Clients / Brands** | One page per client: calendar, week, brand and rules, onboarding, leads. **Present** shows a client their plan full screen |
+| **Trending** | Top posts in your niche, scored against each account's usual numbers (`data/swipe.db`, filled nightly by `scripts/swipe/`) |
+| **Insights** | What worked, by account and format |
+| **Spaces** | One page per client: calendar, week, brand and rules, onboarding, leads. **Present** shows a client their plan full screen |
+| **Trim** | Cut, split, reorder and join clips, with undo |
+| **Slide editor** | Change, move and resize the words on slides HQ drew |
+| **Edit with Claude** | Say what to change in a video or slides, watch the preview, then apply it |
 | **Review mode** | `#/review` (`hq review` or the Review button): the posts that need you, one after another, with Approve · next |
 | **Post editor** | Media, one tab per platform with its caption, Write with Claude, pre-flight checks, Schedule, Post now, trial reel switch |
 
-Off by default (switch on in `hq.config.json` → `features`, then `hq restart`): Pipeline, Planner, Insights, Photos, Reel maker, Video lab, Edits.
+Off by default (switch on in `hq.config.json` → `features`, then `hq restart`): Photos, Reel maker, Video lab, Edits.
 
 ## Where things come from
 - **Settings:** `../../hq.config.json` (name, port, your own account, niche, content folder, screens). Read by `server/config.js`.

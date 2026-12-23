@@ -4,7 +4,7 @@ import path from 'node:path';
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const REPO = path.resolve(ROOT, '..', '..');
-export const DATA_DIR = path.join(ROOT, 'data');
+export const DATA_DIR = process.env.HQ_DATA_DIR || path.join(ROOT, 'data'); // the tests bring their own empty one
 const ENV_PATH = path.join(ROOT, '.env');
 
 export function readEnv() {

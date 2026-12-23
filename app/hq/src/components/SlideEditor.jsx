@@ -1,154 +1,235 @@
-import { useEffect, useRef, useState } from 'react';
-import { Icon, useToast } from './ui.jsx';
+// Edit text on a carousel slide (post viewer → Edit text), full screen like Trim. The slide's own page sits in a frame:
+// tap a text to pick it, drag it anywhere (arrow keys nudge, Shift for bigger steps), change its words or its size, or
+// delete it. Save draws the slide again on the post and in its Drive folder (server/slidepages.js).
+// A two-language carousel: the English slide opens here (slot t<index>), and Save puts every move, size and delete on
+// the other language's slide too, so only the English version needs editing.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon, useToast, useDialog, why } from './ui.jsx';
 import { api } from '../lib/api.js';
+import { useBack } from '../lib/back.js';
+import { trapTab } from '../lib/trap.js';
+import '../styles/trim.css';
+import '../styles/slide.css';
 
-// Edit text on a calendar carousel slide (post viewer → Edit text), on any client's carousel. The slide's own page sits in a frame: tap a text block to
-// pick it, drag it anywhere (arrow keys nudge, Shift for bigger steps), change its size, or its words when they are
-// plain words. Save renders the slide again on the card and in its Drive folder (server/slidepages.js).
-// A two-language carousel: the English slide opens here (slot t<index>), and Save puts every move, size and
-// delete on the French slide too (server/slidepages.js), so only the English version needs editing.
+const W = 1080;
 export default function SlideEditor({ id, index, slot, lang, also, page, edit, ratio, onClose, onSaved }) {
   const toast = useToast();
-  const frame = useRef(null);
-  const w = 1080, h = Math.round(1080 / (ratio || 0.8));
-  const scale = Math.min((window.innerHeight * 0.8) / h, (window.innerWidth - 420) / w, 0.6);
-  const [list, setList] = useState(null); // [{i, text, text0, editable}]
-  const [B, setB] = useState(() => edit?.blocks || {}); // {i: {dx, dy, scale, text}}
+  const dialog = useDialog();
+  const root = useRef(null), stage = useRef(null), frame = useRef(null), side = useRef(null);
+  const H = Math.round(W / (ratio || 0.8));
+  const [scale, setScale] = useState(0.3);
+  const [list, setList] = useState(null); // [{ i, text, text0, editable, off }]
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
+  const [B, setB] = useState(() => edit?.blocks || {}); // { i: { dx, dy, scale, text, hidden } }
+  const now = useRef(B);
+  const [past, setPast] = useState([]);
+  const [next, setNext] = useState([]);
   const [sel, setSel] = useState(null);
+  const [mid, setMid] = useState(false); // the text in hand sits in the middle of the slide
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
   const drag = useRef(null);
   const src = useRef(`/cardpages/${id}/${slot ?? index}/${page}?o=${encodeURIComponent(JSON.stringify({ blocks: edit?.blocks || {} }))}`).current;
   const win = () => frame.current?.contentWindow;
 
-  const payload = (b = B) => {
+  // What Save sends: only what differs from the slide as it was made.
+  const payload = (b) => {
     const out = {};
     for (const [k, e] of Object.entries(b)) {
       const o = {};
       if (e.dx) o.dx = Math.round(e.dx);
       if (e.dy) o.dy = Math.round(e.dy);
       if (e.scale && Math.abs(e.scale - 1) > 0.005) o.scale = e.scale;
-      const t0 = list?.[k]?.text0;
-      if (typeof e.text === 'string' && e.text !== t0) o.text = e.text;
+      if (typeof e.text === 'string' && e.text !== list?.[k]?.text0) o.text = e.text;
       if (e.hidden) o.hidden = true;
       if (Object.keys(o).length) out[k] = o;
     }
     return out;
   };
+  const mine = payload(B);
+  const dirty = !!list && JSON.stringify(mine) !== JSON.stringify(payload(edit?.blocks || {}));
+
+  // ---- changes, with undo ----
   const redraw = useRef(null);
-  const live = (b) => { clearTimeout(redraw.current); redraw.current = setTimeout(() => win()?.hqEdit?.({ blocks: payload(b) })?.then(() => tick((x) => x + 1)), 120); };
-  const setBlock = (i, patch, redrawPage = true) => setB((b) => { const n = { ...b, [i]: { ...(b[i] || {}), ...patch } }; if (redrawPage) live(n); return n; });
+  const live = (b, ms = 120) => { clearTimeout(redraw.current); redraw.current = setTimeout(() => win()?.hqEdit?.({ blocks: payload(b) })?.then(() => { settle(b); tick((x) => x + 1); }), ms); };
+  // Bigger or longer words can push a moved text over the edge: it's pulled back on, as part of the same change, and goes
+  // back to where it was put when the words get smaller again (home).
+  const home = useRef({});
+  const settle = (b) => {
+    if (b !== now.current) return; // changed again meanwhile: the next redraw looks
+    const into = (a, z, max) => (z - a > max ? 0 : a < 0 ? -a : z > max ? max - z : 0);
+    let to = null;
+    for (const [i, e] of Object.entries(b)) {
+      const r = !e.hidden && (e.dx || e.dy) && win()?.hqRect(i), h = home.current[i] || { dx: e.dx || 0, dy: e.dy || 0 };
+      if (!r) continue;
+      const x = h.dx - (e.dx || 0), y = h.dy - (e.dy || 0);
+      const dx = Math.round(h.dx + into(r.left + x, r.right + x, W)), dy = Math.round(h.dy + into(r.top + y, r.bottom + y, H));
+      if (dx === (e.dx || 0) && dy === (e.dy || 0)) continue;
+      home.current[i] = h; to = { ...(to || b), [i]: { ...e, dx, dy } }; win().hqMove(i, dx, dy);
+    }
+    if (to) put(to, false);
+  };
+  useEffect(() => () => clearTimeout(redraw.current), []);
+  const last = useRef({});
+  const keep = (key) => { // typing and size changes in one go are one step back
+    const t = Date.now(), same = last.current.key === key && (key.startsWith('drag') || t - last.current.at < 900);
+    last.current = { key, at: t };
+    if (same) return;
+    home.current = {};
+    const b = now.current; setPast((h) => [...h.slice(-60), b]); setNext([]);
+  };
+  const put = (b, draw = true) => { now.current = b; setB(b); if (draw) live(b); };
+  const setBlock = (i, patch, key, draw = true) => { keep(key); put({ ...now.current, [i]: { ...(now.current[i] || {}), ...patch } }, draw); };
+  const undo = () => { if (!past.length || busy) return; const b = now.current; setNext((h) => [b, ...h]); setPast((h) => h.slice(0, -1)); last.current = {}; home.current = {}; put(past.at(-1)); };
+  const redo = () => { if (!next.length || busy) return; const b = now.current; setPast((h) => [...h, b]); setNext((h) => h.slice(1)); last.current = {}; home.current = {}; put(next[0]); };
 
-  const onLoad = () => {
+  // ---- the slide in its frame ----
+  useLayoutEffect(() => {
+    const fit = () => { const el = stage.current; if (el) setScale(Math.max(0.1, Math.min(el.clientWidth / W, el.clientHeight / H))); };
+    const ro = new ResizeObserver(fit);
+    ro.observe(stage.current); fit();
+    return () => ro.disconnect();
+  }, [H]);
+  useEffect(() => { // ready once its fonts are in; a page that isn't there says so instead of loading for ever
+    setFailed(false);
+    let n = 0;
     const t = setInterval(() => {
-      if (frame.current?.contentDocument?.body?.dataset.ready && win()?.hqBlocks) { clearInterval(t); setList(win().hqBlocks()); }
+      let ok = false;
+      try { ok = !!(frame.current?.contentDocument?.body?.dataset.ready && win()?.hqBlocks); } catch { /* not ours */ }
+      if (ok) { clearInterval(t); setList(win().hqBlocks()); } else if (++n > 120) { clearInterval(t); setFailed(true); }
     }, 100);
-    setTimeout(() => clearInterval(t), 15000);
+    return () => clearInterval(t);
+  }, [tries]);
+
+  // Keep a text on the slide, and let it settle in the middle when it's close.
+  const moveTo = (i, dx, dy, key, snap) => {
+    const r = win()?.hqRect(i), e = now.current[i] || {};
+    let middle = false;
+    if (r) {
+      const L = r.left - (e.dx || 0), R = r.right - (e.dx || 0), T = r.top - (e.dy || 0), D = r.bottom - (e.dy || 0);
+      if (snap) { const off = (L + R) / 2 + dx - W / 2; if (Math.abs(off) < 12) { dx -= off; middle = true; } }
+      dx = Math.round(Math.min(Math.max(dx, -L), W - R)); dy = Math.round(Math.min(Math.max(dy, -T), H - D));
+    }
+    if (snap) setMid(middle);
+    if (dx === (e.dx || 0) && dy === (e.dy || 0)) return;
+    win()?.hqMove(i, dx, dy); setBlock(i, { dx, dy }, key, false);
   };
-  // Keep a block on the slide: its edges stay inside the frame.
-  const clamp = (i, dx, dy) => {
-    const r = win()?.hqRect(i); if (!r) return [dx, dy];
-    const e = B[i] || {};
-    const L = r.left - (e.dx || 0), R = r.right - (e.dx || 0), T = r.top - (e.dy || 0), Bm = r.bottom - (e.dy || 0);
-    return [Math.min(Math.max(dx, -L), w - R), Math.min(Math.max(dy, -T), h - Bm)].map(Math.round);
-  };
-  const moveTo = (i, dx, dy) => { [dx, dy] = clamp(i, dx, dy); win()?.hqMove(i, dx, dy); setBlock(i, { dx, dy }, false); };
   const at = (e) => { const r = e.currentTarget.getBoundingClientRect(); return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale]; };
+  useEffect(() => { side.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }, [sel]);
+  useEffect(() => { const back = document.activeElement; root.current?.focus(); return () => back?.focus?.({ preventScroll: true }); }, []);
 
-  useEffect(() => {
-    const key = (e) => {
-      if (e.key === 'Escape') { e.stopImmediatePropagation(); return onClose(); }
-      if (/TEXTAREA|INPUT/.test(e.target.tagName) || sel == null) return;
-      const k = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
-      if (!k) return;
-      e.preventDefault(); e.stopImmediatePropagation();
-      const step = e.shiftKey ? 40 : 8, cur = B[sel] || {};
-      moveTo(sel, (cur.dx || 0) + k[0] * step, (cur.dy || 0) + k[1] * step);
-    };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  });
-
-  const reset = () => { setB({}); win()?.hqEdit?.({ blocks: {} })?.then(() => tick((x) => x + 1)); };
+  // ---- leaving and saving ----
+  const ask = async () => {
+    if (busy) return;
+    if (dirty && !(await dialog.confirm({ title: 'Discard your changes?', body: 'The slide stays as it was.', ok: 'Discard', cancel: 'Keep editing', danger: true }))) return;
+    onClose();
+  };
+  const leave = useRef(ask); leave.current = ask;
+  useBack(true, () => { leave.current(); return !(dirty || busy); });
   const save = async () => {
     setBusy(true);
     try {
-      const r = await api(`/api/items/${id}/slides/${index}/edit`, { method: 'POST', body: { blocks: payload() } });
-      toast(`Slide ${r.slide} saved${r.both ? ` in ${r.both.join(' and ')}` : ' on the calendar'}${r.drive ? ' and in Drive' : ''}${r.words ? ` · new ${r.both[0]} words: Claude writes the ${r.both[1]}` : ''}${r.warn ? ` · ${r.warn}` : ''}`);
+      const r = await api(`/api/items/${id}/slides/${index}/edit`, { method: 'POST', body: { blocks: payload(now.current) } });
+      toast(`Slide ${r.slide} saved${r.both ? ` in ${r.both.join(' and ')}` : ''}${r.words ? `. Claude writes the new ${r.both[1]} words` : ''}${r.warn ? `. ${r.warn}` : ''}`);
       onSaved();
     } catch (e) { toast(e.message, 'err'); setBusy(false); }
   };
 
-  const rect = sel != null ? win()?.hqRect?.(sel) : null;
-  const name = (b) => { const t = (b.text0 || '').split('\n')[0]; return t.length > 34 ? t.slice(0, 32) + '…' : t; };
-  const moved = (e = {}) => [e.dy ? `${e.dy < 0 ? '↑' : '↓'} ${Math.abs(e.dy)}` : '', e.dx ? `${e.dx < 0 ? '←' : '→'} ${Math.abs(e.dx)}` : ''].filter(Boolean).join(' · ');
-  const changed = (b) => Object.keys(payload())?.includes(String(b.i));
+  const keys = useRef(null);
+  keys.current = (e) => {
+    if (document.querySelector('.dlg') || trapTab(root.current, e)) return;
+    const typing = /^(TEXTAREA|INPUT)$/.test(e.target?.tagName || ''), cmd = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+    const go = (f) => { e.preventDefault(); e.stopImmediatePropagation(); f(); };
+    if (e.key === 'Escape') return go(() => (typing ? e.target.blur() : ask()));
+    if (cmd && key === 's') return go(() => dirty && !busy && save());
+    if (typing || busy) { e.stopPropagation(); return; }
+    if (cmd && key === 'z') return go(e.shiftKey ? redo : undo);
+    const k = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key], cur = now.current[sel] || {};
+    if (k && sel != null) return go(() => moveTo(sel, (cur.dx || 0) + k[0] * (e.shiftKey ? 40 : 4), (cur.dy || 0) + k[1] * (e.shiftKey ? 40 : 4), `nudge-${sel}`));
+    if ((e.key === 'Delete' || e.key === 'Backspace') && sel != null && !cur.hidden) return go(() => setBlock(sel, { hidden: true }, `del-${sel}-${Date.now()}`));
+    e.stopPropagation();
+  };
+  useEffect(() => { const f = (e) => keys.current(e); window.addEventListener('keydown', f, true); return () => window.removeEventListener('keydown', f, true); }, []);
 
-  return (
-    <div className="sp-move" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sp-move-box">
-        <div className="sp-move-h">
-          <b>Slide {index + 1}{lang ? ` · ${lang}` : ''}</b>
-          <span className="muted">Tap a text box, then drag it · arrow keys nudge it (Shift for bigger steps)</span>
-        </div>
-        <div className="sp-move-body">
-          <div className="sp-move-stage" style={{ width: w * scale, height: h * scale }}>
-            <iframe ref={frame} src={src} title="slide" onLoad={onLoad} style={{ width: w, height: h, transform: `scale(${scale})` }} />
-            <div className="sp-move-grab"
+  const rect = sel != null && !B[sel]?.hidden ? win()?.hqRect?.(sel) : null;
+  const name = (b) => (B[b.i]?.text ?? b.text0 ?? '').split('\n').filter(Boolean).join(' ') || 'Empty text';
+  const shown = list?.filter((b) => !b.off) || []; // an empty label, handle or page number stays out of the list
+  const sized = (i, v, key) => setBlock(i, { scale: Math.round(Math.max(0.4, Math.min(2.5, v)) * 100) / 100 }, key);
+  const touch = window.matchMedia?.('(hover: none)').matches;
+
+  return createPortal(
+    <div className="sle" role="dialog" aria-modal="true" aria-label={`Edit the text on slide ${index + 1}`} ref={root} tabIndex={-1}>
+      <header className="trim-h">
+        <button className="btn ghost" onClick={ask} disabled={busy}>Cancel</button>
+        <b className="ellip">Slide {index + 1}{lang ? ` · ${lang}` : ''}</b>
+        <button className="btn primary" onClick={save} disabled={busy} {...why(!busy && !dirty && 'Change something on the slide first')}>{busy ? <><Icon name="Loader" size={16} className="spin" />Saving</> : 'Save'}</button>
+      </header>
+
+      <div className="sle-stage" onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}>
+        <div className="sle-fit" ref={stage} onPointerDown={(e) => e.target === e.currentTarget && setSel(null)}>
+          <div className="sle-slide" style={{ width: W * scale, height: H * scale }} data-busy={busy || undefined}>
+            <iframe key={tries} ref={frame} src={src} title={`Slide ${index + 1}`} tabIndex={-1} style={{ width: W, height: H, transform: `scale(${scale})` }} />
+            <div className="sle-grab"
               onPointerDown={(e) => {
-                const [x, y] = at(e); const i = win()?.hqAt(x, y);
+                if (!list || busy || e.button) return;
+                const [x, y] = at(e), i = win()?.hqAt(x, y);
+                if (document.activeElement?.tagName === 'TEXTAREA') document.activeElement.blur();
                 if (i == null || i < 0) { setSel(null); return; }
                 e.currentTarget.setPointerCapture(e.pointerId);
+                drag.current = { x, y, i, again: sel === i, dx: now.current[i]?.dx || 0, dy: now.current[i]?.dy || 0, key: `drag-${Date.now()}` };
                 setSel(i);
-                drag.current = { x, y, i, dx: B[i]?.dx || 0, dy: B[i]?.dy || 0 };
               }}
-              onPointerMove={(e) => { const d = drag.current; if (!d) return; const [x, y] = at(e); moveTo(d.i, d.dx + x - d.x, d.dy + y - d.y); }}
-              onPointerUp={() => { drag.current = null; }} />
-            {rect && <div className="se-sel" style={{ left: rect.left * scale - 4, top: rect.top * scale - 4, width: (rect.right - rect.left) * scale + 8, height: (rect.bottom - rect.top) * scale + 8 }} />}
+              onPointerMove={(e) => {
+                const d = drag.current; if (!d) return;
+                const [x, y] = at(e);
+                if (!d.going && Math.hypot(x - d.x, y - d.y) * scale < 4) return; // a tap, not a drag
+                d.going = true; moveTo(d.i, d.dx + x - d.x, d.dy + y - d.y, d.key, true);
+              }}
+              onPointerUp={() => { const d = drag.current; drag.current = null; setMid(false); if (d && !d.going && d.again) side.current?.querySelector('.on textarea')?.focus(); }}
+              onPointerCancel={() => { drag.current = null; setMid(false); }} />
+            {mid && <i className="sle-mid" />}
+            {rect && <div className="sle-sel" style={{ left: rect.left * scale - 5, top: rect.top * scale - 5, width: (rect.right - rect.left) * scale + 10, height: (rect.bottom - rect.top) * scale + 10 }} />}
+            {!list && <div className="sle-wait">{failed ? <><span>This slide didn’t load.</span><button className="btn sm" onClick={() => setTries((n) => n + 1)}>Try again</button></> : <Icon name="Loader" size={20} className="spin" />}</div>}
           </div>
-          <div className="sp-edit-side">
-            {!list && <span className="muted">Loading the slide…</span>}
-            {list?.map((b) => {
-              const e = B[b.i] || {};
-              const on = sel === b.i;
-              return (
-                <div key={b.i} className={`sp-edit-box se-box ${on ? 'on' : ''}`} onClick={() => !on && setSel(b.i)}>
-                  <div className="sp-edit-l">{name(b)}{changed(b) && <span className="sp-moved">changed</span>}{moved(e) && <span className="muted se-mv">{moved(e)} px</span>}</div>
-                  {on && (b.editable
-                    ? <textarea rows={Math.min(6, Math.max(2, (e.text ?? b.text0).split('\n').length))} value={e.text ?? b.text0} onChange={(ev) => setBlock(b.i, { text: ev.target.value })} />
-                    : <span className="muted se-fixed">These words have more than one style in them: tell Claude what to change.</span>)}
-                  {on && (
-                    <div className="sp-edit-size">
-                      <span className="muted">Size</span>
-                      <button className="btn sm ghost" onClick={() => setBlock(b.i, { scale: Math.max(0.4, Math.round(((e.scale || 1) - 0.05) * 100) / 100) })} aria-label="Smaller"><Icon name="Minus" size={14} /></button>
-                      <input type="range" min={0.5} max={1.8} step={0.01} value={e.scale || 1} onChange={(ev) => setBlock(b.i, { scale: +ev.target.value })} />
-                      <button className="btn sm ghost" onClick={() => setBlock(b.i, { scale: Math.min(2.5, Math.round(((e.scale || 1) + 0.05) * 100) / 100) })} aria-label="Bigger"><Icon name="Plus" size={14} /></button>
-                      <span className="sp-edit-n">{Math.round((e.scale || 1) * 100)}%</span>
-                    </div>
-                  )}
-                  {on && (
-                    <button className="btn sm ghost se-del" onClick={() => setBlock(b.i, { hidden: !e.hidden })}>
-                      <Icon name={e.hidden ? 'Undo2' : 'Trash2'} size={14} />{e.hidden ? 'Bring this text back' : 'Delete this text'}
-                    </button>
-                  )}
-                  {on && (e.dx || e.dy || (e.scale && e.scale !== 1) || (e.text != null && e.text !== b.text0) || e.hidden) && (
-                    <button className="btn sm ghost se-undo" onClick={() => { const n = { ...B }; delete n[b.i]; setB(n); live(n); }}>Put this one back</button>
-                  )}
-                </div>
-              );
-            })}
-            {also && <p className="sp-edit-note se-also"><Icon name="Languages" size={14} />Moves, sizes and deletes go on the {also} slide too. New words change the {lang} only: Claude writes the {also}.</p>}
-            <p className="muted sp-edit-note">Press Return in the words for a new line. The font and box style stay the client's own.</p>
-          </div>
-        </div>
-        <div className="sp-move-f">
-          <span className="muted">{Object.keys(payload()).length ? `${Object.keys(payload()).length} text box${Object.keys(payload()).length > 1 ? 'es' : ''} changed` : 'As Claude made it'}</span>
-          <div className="grow" />
-          <button className="btn ghost" onClick={reset} disabled={busy}>Reset all</button>
-          <button className="btn ghost" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn primary" onClick={save} disabled={busy || !list}><Icon name={busy ? 'Loader' : 'Check'} size={16} />{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
-    </div>
-  );
+
+      <aside className={`sle-side ${sel != null ? 'has' : ''}`} ref={side}>
+        <div className="sle-tools">
+          <button className="trim-tool" onClick={undo} disabled={busy || !past.length} title="Undo (⌘Z)"><Icon name="Undo2" size={18} /><span>Undo</span></button>
+          <button className="trim-tool" onClick={redo} disabled={busy || !next.length} title="Redo (⇧⌘Z)"><Icon name="Redo2" size={18} /><span>Redo</span></button>
+          <span className="grow" />
+          {Object.keys(mine).length > 0 && <button className="trim-tool" onClick={() => { keep(`reset-${Date.now()}`); put({}); }} disabled={busy} title="Every text back to how Claude made it"><span>Reset all</span></button>}
+          {sel != null && <button className="trim-tool sle-back" onClick={() => setSel(null)}><span>Done</span></button>}
+        </div>
+        <p className="sle-hint">{touch ? 'Tap any text to change it, or drag it to move it.' : 'Click any text to change it, or drag it to move it. Arrow keys nudge it.'}</p>
+        <div className="sle-list">
+          {shown.map((b) => {
+            const e = B[b.i] || {}, on = sel === b.i, changed = !!mine[b.i];
+            if (!on) return <button key={b.i} className={`sle-row ${e.hidden ? 'gone' : ''}`} onClick={() => setSel(b.i)} disabled={busy}><span className="ellip">{name(b)}</span>{changed && <span className="sle-dot">{e.hidden ? 'Deleted' : 'Changed'}</span>}</button>;
+            return (
+              <div key={b.i} className="sle-box on">
+                {b.editable
+                  ? <textarea className="textarea" aria-label="The words" rows={Math.min(6, Math.max(2, (e.text ?? b.text0).split('\n').length))} value={e.text ?? b.text0} disabled={busy || e.hidden} onChange={(ev) => setBlock(b.i, { text: ev.target.value }, `text-${b.i}`)} />
+                  : <p className="sle-fixed">{name(b)}<span>These words have more than one style in them. Ask Claude to change them.</span></p>}
+                <div className="sle-size">
+                  <span>Size</span>
+                  <button className="btn sm ghost icon" onClick={() => sized(b.i, (e.scale || 1) - 0.05, `size-${b.i}`)} disabled={busy || e.hidden} aria-label="Smaller"><Icon name="Minus" size={16} /></button>
+                  <input className="range" type="range" min={0.5} max={1.8} step={0.01} value={e.scale || 1} disabled={busy || e.hidden} aria-label="Size" aria-valuetext={`${Math.round((e.scale || 1) * 100)}%`} onChange={(ev) => sized(b.i, +ev.target.value, `size-${b.i}`)} />
+                  <button className="btn sm ghost icon" onClick={() => sized(b.i, (e.scale || 1) + 0.05, `size-${b.i}`)} disabled={busy || e.hidden} aria-label="Bigger"><Icon name="Plus" size={16} /></button>
+                  <span className="mono">{Math.round((e.scale || 1) * 100)}%</span>
+                </div>
+                <div className="sle-acts">
+                  <button className="btn sm ghost" onClick={() => setBlock(b.i, { hidden: !e.hidden }, `del-${b.i}-${Date.now()}`)} disabled={busy}><Icon name={e.hidden ? 'Undo2' : 'Trash2'} size={14} />{e.hidden ? 'Bring it back' : 'Delete'}</button>
+                  {changed && !e.hidden && <button className="btn sm ghost" onClick={() => { keep(`back-${Date.now()}`); const n = { ...now.current }; delete n[b.i]; put(n); }} disabled={busy}>Reset this text</button>}
+                </div>
+              </div>
+            );
+          })}
+          {also && list && <p className="sle-also"><Icon name="Languages" size={14} />Moves, sizes and deletes go on the {also} slide too. New words change the {lang} only, and Claude writes the {also}.</p>}
+        </div>
+      </aside>
+    </div>, document.body);
 }

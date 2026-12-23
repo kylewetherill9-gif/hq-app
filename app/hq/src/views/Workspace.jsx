@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon, ProgressLine, Empty, useToast } from '../components/ui.jsx';
+import { Icon, ProgressLine, Empty, Loading, useToast } from '../components/ui.jsx';
 import PostViewer from '../components/PostViewer.jsx';
 import { KINDS, STAGES } from '../lib/meta.js';
 import { PLATFORM } from '../lib/platforms.js';
 import { api, useLive, thumbSrc, coverOf, isPlanned, niceTitle, dur, mediaUrl } from '../lib/api.js';
 import { Logo } from '../components/Shell.jsx';
+import { PERSONAL } from '../components/SpaceSwitch.jsx';
 import { appName, houseName, houseShort, cfg } from '../lib/config.js';
+import { useBack } from '../lib/back.js';
 
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const dayOf = (i) => (i.scheduled_at || i.published_at ? ymd(new Date(i.scheduled_at || i.published_at)) : null);
@@ -29,9 +31,9 @@ export function WeekView({ items, client, openItem }) {
   const shift = (n) => { const d = new Date(start); d.setDate(d.getDate() + n * 7); setStart(d); };
   return (
     <div className="card pad">
-      <div className="card-h">
+      <div className="card-h wk-h">
         <button className="btn icon sm" onClick={() => shift(-1)} aria-label="Previous week"><Icon name="ChevronLeft" size={16} /></button>
-        <b style={{ fontSize: 18, fontWeight: 500, minWidth: 220, textAlign: 'center' }}>Week of {fmtDay(start, { month: 'long', day: 'numeric' })}</b>
+        <b>Week of {fmtDay(start, { month: 'long', day: 'numeric' })}</b>
         <button className="btn icon sm" onClick={() => shift(1)} aria-label="Next week"><Icon name="ChevronRight" size={16} /></button>
         <span className="grow" />
         <span className="mono faint">{days.filter((d) => items.some((i) => dayOf(i) === ymd(d))).length}/7 days</span>
@@ -44,7 +46,7 @@ export function WeekView({ items, client, openItem }) {
             <div key={ymd(d)} className="wcol">
               <div className="wd"><span>{fmtDay(d, { weekday: 'short' })}</span><b>{d.getDate()}</b></div>
               {i ? (
-                <button className="wposter" onClick={() => openItem(i.id)}>
+                <button className="wposter" aria-label={niceTitle(i)} onClick={() => openItem(i.id)}>
                   {coverOf(i) ? <img src={thumbSrc(coverOf(i))} alt="" /> : <span className="ph-title">{niceTitle(i)}</span>}
                   {list.length > 1 && <span className="tag" style={{ position: 'absolute', top: 8, right: 8 }}>+{list.length - 1}</span>}
                   <ProgressLine stage={i.stage} />
@@ -179,10 +181,12 @@ const COUNT = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight
 // ---------- Present: what the client sees, locked to them ----------
 export function PresentMode({ slug }) {
   const [month, setMonth] = useState(null);
-  const { data } = useLive(`/api/clients/${slug}${month ? `?month=${month}` : ''}`);
+  const { data, error, reload } = useLive(`/api/clients/${slug}${month ? `?month=${month}` : ''}`);
   const [open, setOpen] = useState(null);
   const [weekStart, setWeekStart] = useState(null);
   const [show, setShow] = useState(null); // index of the reel playing full screen
+  useBack(open, () => setOpen(null));
+  useBack(show !== null, () => setShow(null));
   const reelRef = useRef(); const weekRef = useRef(); const monthRef = useRef(); const listRef = useRef();
   useEffect(() => {
     const k = (e) => { if (e.key !== 'Escape' || show !== null || open) return; location.hash = `#/client/${slug}`; };
@@ -198,17 +202,21 @@ export function PresentMode({ slug }) {
     const last = new Date(ahead[ahead.length - 1].scheduled_at);
     if (!month) setMonth(ymd(new Date(last.getFullYear(), last.getMonth(), 1)).slice(0, 7));
   }, [ahead.length]);
-  if (!data) return <div className="present"><Empty icon="Loader" title="Loading" /></div>;
+  if (!data) return <div className="present"><Loading error={error} retry={reload} /></div>;
 
   const c = data.client;
   const first = c.name.split(' ')[0];
+  // The owner's own brands have nothing to onboard.
+  const onboard = !(c.house || c.slug === PERSONAL) || (data.onboarding || []).some((o) => o.done);
   const hero = ahead[0];
   const reels = ahead.filter(isReel);
   const n = reels.length;
   const word = items.some((i) => i.published_at) ? 'next' : 'first';
   const listings = new Set(ahead.map((i) => i.meta?.listing).filter(Boolean)).size;
-  const plats = c.platforms.map((p) => PLATFORM[p].label);
-  const platLine = plats.length > 1 ? `${plats.slice(0, -1).join(', ')} and ${plats.at(-1)}` : plats[0];
+  const plats = (c.platforms || []).map((p) => PLATFORM[p]?.label).filter(Boolean);
+  const platLine = plats.length > 1 ? `${plats.slice(0, -1).join(', ')} and ${plats.at(-1)}` : plats[0] || 'your accounts';
+  const week = ahead.filter((i) => Date.parse(i.scheduled_at) < Date.now() + 7 * 864e5).length;
+  const cadence = week >= 7 ? 'One post a day' : week === 1 ? 'One post this week' : week ? `${(COUNT[week] || String(week)).replace(/^./, (x) => x.toUpperCase())} posts this week` : '';
   const wk = weekStart || monday(new Date());
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(wk); d.setDate(d.getDate() + i); return d; });
   const [y, m] = (month || ymd(new Date()).slice(0, 7)).split('-').map(Number);
@@ -226,7 +234,7 @@ export function PresentMode({ slug }) {
         {n > 0 && <button className="btn ghost sm" onClick={() => go(reelRef)}>Reels</button>}
         <button className="btn ghost sm" onClick={() => go(weekRef)}>This week</button>
         <button className="btn ghost sm" onClick={() => go(monthRef)}>The month</button>
-        <button className="btn ghost sm" onClick={() => go(listRef)}>Getting started</button>
+        {onboard && <button className="btn ghost sm" onClick={() => go(listRef)}>Getting started</button>}
         <a className="btn sm" href={`#/client/${slug}`} title="Exit (Esc)"><Icon name="X" size={14} />Exit</a>
       </header>
 
@@ -243,8 +251,8 @@ export function PresentMode({ slug }) {
               <button className="btn lg" onClick={() => go(monthRef)}><Icon name="CalendarDays" size={20} />See the month</button>
             </div>
           </> : <>
-            <h1>Your next {ahead.length} posts, planned</h1>
-            <p>One post a day on {platLine}. Every topic gets its turn{listings ? `: ${listings} so far` : ''}. Tap any post to see it on each app.</p>
+            <h1>{ahead.length ? `Your next ${ahead.length === 1 ? 'post' : `${ahead.length} posts`}, planned` : 'Your posts are being planned'}</h1>
+            <p>{cadence ? `${cadence} on ${platLine}. ` : ''}Every topic gets its turn{listings ? `: ${listings} so far` : ''}. Tap any post to see it on each app.</p>
             <div className="acts">
               <button className="btn primary lg" onClick={() => go(weekRef)}><Icon name="Play" size={20} fill="currentColor" />Start with this week</button>
               <button className="btn lg" onClick={() => go(monthRef)}><Icon name="CalendarDays" size={20} />See the month</button>
@@ -279,9 +287,9 @@ export function PresentMode({ slug }) {
               <div key={ymd(d)} className="pday">
                 <div className="wd"><span>{fmtDay(d, { weekday: 'long' })}</span><b>{fmtDay(d, { month: 'short', day: 'numeric' })}</b></div>
                 {i ? (
-                  <button className="wposter" onClick={() => setOpen(i)}>
-                    {coverOf(i) ? <img src={thumbSrc(coverOf(i))} alt="" /> : <span className="ph-title">{niceTitle(i)}</span>}
-                    <span className="shade" /><span className="pcap">{pFormat(i)}</span>
+                  <button className="wposter" aria-label={niceTitle(i)} onClick={() => setOpen(i)}>
+                    {coverOf(i) ? <img src={thumbSrc(coverOf(i))} alt="" /> : <span className="ph-ic"><Icon name={KINDS[i.kind]?.icon || 'Image'} size={20} /></span>}
+                    {coverOf(i) && <span className="shade" />}<span className="pcap">{pFormat(i)}</span>
                   </button>
                 ) : <div className="wposter empty" />}
                 {i && <div className="wt">{pTitle(i)}</div>}
@@ -314,7 +322,7 @@ export function PresentMode({ slug }) {
         </div>
       </section>
 
-      {!c.house && (
+      {onboard && (
         <section className="psec narrow" ref={listRef}>
           <div className="psh"><h2>Getting started</h2></div>
           <OnboardingTab client={c} steps={data.onboarding} compact />

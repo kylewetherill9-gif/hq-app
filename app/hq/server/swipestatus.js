@@ -13,7 +13,7 @@ import { changed } from './db.js';
 
 const HOME = os.homedir();
 const PATH = [path.join(HOME, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':');
-const TREG = [path.join(HOME, '.local/bin/treg'), '/opt/homebrew/bin/treg', '/usr/local/bin/treg'].find((p) => fs.existsSync(p)) || 'treg';
+export const TREG = [path.join(HOME, '.local/bin/treg'), '/opt/homebrew/bin/treg', '/usr/local/bin/treg'].find((p) => fs.existsSync(p)) || 'treg';
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const LOG = path.join(DATA_DIR, 'swipe', 'daily.log');
 const SCRIPT = path.join(REPO, 'scripts', 'swipe', 'daily.sh');

@@ -2,8 +2,9 @@
 // Every sub-folder is one post: images → carousel (or single post), a video → reel, caption.txt → caption.
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, getSetting, createItem, updateItem, log, listItems } from './db.js';
+import { db, getSetting, createItem, getItem, updateItem, log, listItems } from './db.js';
 import { probe, isMedia } from './media.js';
+import { cookLocked } from '../src/lib/platforms.js';
 
 const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
@@ -52,6 +53,19 @@ export function scanLibrary() {
   return running;
 }
 
+// What a post's files are after a look in its folder. The folder decides about the files in it (new, changed, gone); what
+// HQ put on the post from somewhere else (a trimmed clip, drawn slides) stays, and the files an edit stands in for, or
+// that the owner took off the card, don't come back by themselves. Exported for the tests.
+export function mergeFolder(item, dir, inDir) {
+  const here = new Map(inDir.map((m) => [m.path, m])), inside = (p) => path.dirname(p || '') === dir;
+  const off = new Set([...editsOf(item.meta?.videoEdit), ...[...(item.meta?.removedSlides || []), ...(item.meta?.removedFiles || [])].map((r) => r.entry?.path)]);
+  const kept = item.media.filter((m) => !inside(m.path) || here.has(m.path)).map((m) => { const f = here.get(m.path); return f && f.mtime !== m.mtime ? { ...m, ...f } : m; });
+  const have = new Set(kept.map((m) => m.path));
+  return [...kept, ...inDir.filter((m) => !have.has(m.path) && !off.has(m.path))];
+}
+// The clips every edit on the post was made from (server/videoedit.js meta.videoEdit).
+const editsOf = (v) => (!v ? [] : [...(v.from || []).map((m) => m.path), ...editsOf(v.past), ...editsOf(v.prev)]);
+
 async function scanOnce() {
   const root = getSetting('library_dir');
   if (!root || !fs.existsSync(root)) return { root, ok: false, added: 0, updated: 0 };
@@ -74,15 +88,13 @@ async function scanOnce() {
       });
       log('system', 'imported', `Found “${item.title}” in Drive`, item.id, { count: media.length });
       added++;
-    } else if (!['publishing', 'published'].includes(existing.stage)) {
-      // Compare as a set, so a slide order the owner set in the HQ survives a rescan.
-      const sig = (ms) => ms.map((m) => m.path + m.mtime).sort().join('|');
-      const patch = {};
-      if (sig(media) !== sig(existing.media)) {
-        const pos = new Map(existing.media.map((m, i) => [m.path, i]));
-        patch.media = media.sort((a, b) => (pos.get(a.path) ?? 999) - (pos.get(b.path) ?? 999));
-      }
-      if (caption && !existing.caption) patch.caption = caption;
+    } else if (!['publishing', 'published'].includes(existing.stage) && !cookLocked(existing)) { // Cook posts the files it was sent
+      const sig = (ms) => ms.map((m) => m.path + m.mtime).join('|');
+      const now = getItem(existing.id); // reading the folder took a while: the post as it is now
+      if (!now || now.meta?.videoEdit?.status === 'running') continue;
+      const patch = {}, merged = mergeFolder(now, dir, media);
+      if (sig(merged) !== sig(now.media)) patch.media = merged;
+      if (caption && !now.caption) patch.caption = caption;
       if (Object.keys(patch).length) {
         updateItem(existing.id, patch);
         log('system', 'updated', `Drive files changed for “${existing.title}”`, existing.id);

@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "node --watch server/index.js & vite",
     "build": "vite build",
+    "check": "node scripts/check.mjs",
+    "test": "node --test test/*.test.mjs",
     "start": "node server/index.js",
     "app": "bash macos/build-app.sh"
   },

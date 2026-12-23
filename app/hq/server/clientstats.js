@@ -3,7 +3,8 @@
 // client account (grp 'own') with the watchlist: views, likes, comments and shares are public; saves are not (they need
 // the client's own Instagram insights). Posts are tied to HQ cards by their Instagram link, else by the post day.
 // The page tracks views over a 90-day window.
-import { open, SORTS } from './swipe.js';
+import { open } from './swipe.js';
+import { results } from './results.js';
 import { listItems } from './db.js';
 import { listClients } from './clients.js';
 import { loadFormats } from './formats.js';
@@ -30,17 +31,24 @@ export function clientStats(slug) {
   let rows;
   let pulled;
   try {
-    rows = d.prepare(`SELECT p.code, p.url, p.format, p.posted_at, p.caption, p.views, p.likes, p.likes_hidden, p.comments, p.shares,
-      p.saves, p.score, p.comment_score, p.metric, a.median_comments AS usual_c FROM posts p JOIN accounts a ON a.username = p.username
-      WHERE p.username = ? ORDER BY p.posted_at DESC`).all(handle);
+    rows = d.prepare(`SELECT p.code, p.url, p.format, p.posted_at, p.caption, p.views, p.likes, p.likes_hidden, p.comments, p.shares, p.saves
+      FROM posts p WHERE p.username = ? ORDER BY p.posted_at DESC`).all(handle);
     pulled = d.prepare("SELECT max(updated_at) AS at FROM posts WHERE username = ?").get(handle)?.at || null;
   } finally { d.close(); }
+
+  // "Times your usual" means the same here as on Insights: views against the middle post of the last 12 months. A connected
+  // account's comes from there; for any other the same rule runs on what the nightly pull read.
+  const mine = new Map(results().posts.filter((p) => p.platform === 'instagram' && p.code && String(p.name).toLowerCase() === `@${handle}`).map((p) => [p.code, p.x]));
+  const ms = (t) => Date.parse(String(t || '').replace(' ', 'T'));
+  const old = rows.filter((r) => r.views != null && ms(r.posted_at) > Date.now() - 365 * 864e5 && ms(r.posted_at) < Date.now() - 2 * 864e5);
+  const usual = old.length >= 5 ? median(old.map((r) => r.views)) : null;
+  const times = (r) => (mine.has(r.code) ? mine.get(r.code) : usual >= 50 && r.views != null ? r.views / usual : null);
 
   const formats = loadFormats();
   const posts = rows.map((r) => ({
     code: r.code, url: r.url, kind: kindOf(r.format), posted: r.posted_at, day: dayOf(r.posted_at),
     views: r.views, likes: r.likes_hidden ? null : r.likes, comments: r.comments, shares: r.shares, saves: r.saves,
-    x: r1(SORTS.top(r)), line: String(r.caption || '').split('\n').find((l) => l.trim().length > 2)?.slice(0, 90) || '',
+    x: r1(times(r)), line: String(r.caption || '').split('\n').find((l) => l.trim().length > 2)?.slice(0, 90) || '',
     formats: formats.filter((f) => f.re && f.re.test(`${String(r.caption || '').slice(0, 400)}`)).map((f) => f.id),
   }));
 

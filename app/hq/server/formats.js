@@ -35,7 +35,7 @@ const median = (xs) => {
 const r1 = (x) => (x == null ? null : x >= 10 ? Math.round(x) : Math.round(x * 10) / 10);
 const kindOf = (f = '') => (f.startsWith('carousel') ? 'carousel' : f === 'reel' ? 'reel' : 'image');
 // The text a format is matched against: the caption's first 400 characters and the hook.
-const textOf = (r) => `${String(r.caption || '').slice(0, 400)}\n${r.hook || ''}`;
+const textsOf = (r) => [String(r.caption || '').slice(0, 400), String(r.hook || '')].filter(Boolean); // each with its own opening
 
 // Every post in a file, tagged. Cached until swipe.db or formats.json changes.
 const cache = new Map();
@@ -56,12 +56,12 @@ function tagged(f) {
     for (const r of rows) {
       r.top = SORTS.top(r);
       r.wonder = wonder(r);
-      const t = textOf(r);
-      r.formats = formats.filter((f) => !f.not.has(r.code) && (f.codes.has(r.code) || (f.re && f.re.test(t)))).map((f) => f.id);
+      const t = textsOf(r);
+      r.formats = formats.filter((f) => !f.not.has(r.code) && (f.codes.has(r.code) || (f.re && t.some((x) => f.re.test(x))))).map((f) => f.id);
       for (const id of r.formats) by.get(id).push(r);
     }
     for (const list of by.values()) list.sort((x, y) => y.top - x.top || (y.views || 0) - (x.views || 0));
-    const out = { key, formats, rows, by, codes: new Map(rows.map((r) => [r.code, r.formats])) };
+    const out = { key, formats, rows, by, base: recentMedian(rows), codes: new Map(rows.map((r) => [r.code, r.formats])) };
     cache.set(file, out);
     return out;
   } finally { d.close(); }
@@ -73,13 +73,19 @@ export const formatsOfPost = (file, code) => {
   return (t.codes?.get(code) || []).map((id) => ({ id, name: t.formats.find((f) => f.id === id)?.name || id }));
 };
 
-function statsOf(list) {
+// How a format does now, against everything else posted in the same weeks. Not against its own older posts: those were
+// mostly saved because they were hits, so "recent vs older" calls every format cooling.
+const recentMedian = (rows) => {
+  const since = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
+  return median(rows.filter((r) => (r.posted_at || '') >= since).map((r) => r.top));
+};
+function statsOf(list, base) {
   const since = new Date(Date.now() - RECENT_DAYS * 864e5).toISOString().slice(0, 10);
   const recent = list.filter((r) => (r.posted_at || '') >= since);
   const older = list.filter((r) => (r.posted_at || '') < since);
   const mr = median(recent.map((r) => r.top));
   const mo = median(older.map((r) => r.top));
-  const trend = recent.length < 3 ? 'quiet' : !older.length ? 'new' : mr >= mo * 1.25 ? 'rising' : mr <= mo * 0.8 ? 'cooling' : 'steady';
+  const trend = recent.length < 3 || !base ? 'quiet' : mr >= base * 1.25 ? 'rising' : mr <= base * 0.8 ? 'cooling' : 'steady';
   const kinds = {};
   for (const r of list) kinds[kindOf(r.format)] = (kinds[kindOf(r.format)] || 0) + 1;
   return {
@@ -106,15 +112,15 @@ const post = (r) => ({ ...slim(r), wonder: !!r.wonder, top: r1(r.top), formats: 
 export function formatsBoard({ file = 'clients', clients = [] } = {}) {
   const t = tagged(file);
   const mine = listItems().filter((i) => i.meta?.format);
-  const order = { rising: 0, new: 1, steady: 2, cooling: 3, quiet: 4 };
+  const order = { rising: 0, steady: 1, cooling: 2, quiet: 3 };
   const list = t.formats.map((f) => {
     const posts = t.by.get(f.id) || [];
     return {
-      id: f.id, name: f.name, pattern: f.pattern, stats: statsOf(posts), examples: posts.slice(0, 4).map(post),
+      id: f.id, name: f.name, pattern: f.pattern, stats: statsOf(posts, t.base), examples: posts.slice(0, 4).map(post),
       ours: mine.filter((i) => i.meta.format === f.id).length,
     };
   }).filter((f) => f.stats.posts > 0 || f.ours > 0);
-  list.sort((a, b) => order[a.stats.trend] - order[b.stats.trend] || (b.stats.median || 0) - (a.stats.median || 0));
+  list.sort((a, b) => order[a.stats.trend] - order[b.stats.trend] || (b.stats.recentMedian || 0) - (a.stats.recentMedian || 0));
   const untagged = t.rows.filter((r) => !r.formats.length).length;
   return { formats: list, posts: t.rows.length, untagged, recentDays: RECENT_DAYS, clients: clients.length };
 }
@@ -126,7 +132,7 @@ export function formatDetail(id, { file = 'clients', clients = [], kind = '' } =
   const all = t.by.get(id) || [];
   const posts = kind ? all.filter((r) => kindOf(r.format) === kind) : all;
   return {
-    id: f.id, name: f.name, pattern: f.pattern, how: f.how, why: f.why || '', stats: statsOf(all),
+    id: f.id, name: f.name, pattern: f.pattern, how: f.how, why: f.why || '', stats: statsOf(all, t.base),
     posts: posts.slice(0, 60).map(post), total: posts.length, ours: ours('format', id, clients),
   };
 }
@@ -157,20 +163,24 @@ export function looksBoard({ clients = [], client = '' } = {}) {
   return { looks: list, picks };
 }
 
+// How a post opens: its hook, else the caption's first line, without the hashtags at its end.
+const opener = (r) => { const t = (r.hook || String(r.caption || '').split('\n').map((x) => x.trim()).find((x) => x.length > 3) || '').replace(/(\s*#[\p{L}\p{N}_]+)+\s*$/u, '').trim(); return t.length > 120 ? `${t.slice(0, 119).trim()}…` : t; };
+
 // "Make it": one idea card per client, tied to the format, with the format's steps and its three best examples as refs.
-export function makeFromFormat(id, { clients: slugs = [], kind = '', all = [] } = {}) {
-  const t = tagged(slugs.length && slugs.every((s) => s === HOUSE) ? 'house' : 'clients');
+export function makeFromFormat(id, { clients: slugs = [], kind = '', file = '', all = [] } = {}) {
+  const t = tagged(file || (slugs.length && slugs.every((s) => s === HOUSE) ? 'house' : 'clients'));
   const f = t.formats.find((x) => x.id === id);
   if (!f) return { error: 'No such format' };
   const best = (t.by.get(id) || []).filter((r) => !kind || kindOf(r.format) === kind).slice(0, 3);
   const k = ['reel', 'carousel'].includes(kind) ? kind : best[0] ? (kindOf(best[0].format) === 'reel' ? 'reel' : 'carousel') : 'carousel';
+  const good = best.filter((r) => r.top >= 1.5);
   const made = slugs.filter((s) => all.some((c) => c.slug === s)).map((slug) => {
     const notes = [
       `Format: ${f.name}`, f.pattern, '', `How: ${f.how}`, '',
-      'Order: facts with sources first, then pick a look in Swipe file → Looks, then build from its template.', '',
-      'Best examples in the swipe file:', ...best.map((r) => `- @${r.username} ${r.url} (${r1(r.top)}× their usual)`),
+      ...(loadLooks().length ? ['Order: facts with sources first, then pick a look in Trending → Looks, then build from its template.', ''] : []),
+      ...(good.length ? ['Best examples in Trending:'] : []), ...good.map((r) => { const says = opener(r); return `- @${r.username}${says ? `: “${says}”` : ''} (${r1(r.top)}× their usual) ${r.url}`; }),
     ].join('\n');
-    const item = createItem({ title: `${f.name} · ${clientName(slug, all).split(' ')[0]}`, kind: k, stage: 'idea', client: slug, notes, created_by: 'owner',
+    const item = createItem({ title: f.name, kind: k, stage: 'idea', client: slug, notes, created_by: 'owner',
       meta: { format: id, ref: best[0] ? { code: best[0].code, url: best[0].url, username: best[0].username, thumb: slim(best[0]).thumb } : undefined } });
     log('owner', 'created', `New idea from the format “${f.name}”`, item.id);
     return { id: item.id, client: slug, title: item.title };

@@ -22,6 +22,7 @@ const DEFAULTS = {
   clientsFolder: 'Clients',
   internalFolder: 'Internal (not shared)',
   musicFolder: '',
+  reelWork: '', // the folder with each reel's <name>.sh + <name>.ass, so Edit with Claude can rebuild it (server/reelrecipe.js)
   // Kept simple on purpose: Home, Scripts, Inbox and the Swipe file. Switch any other screen on with true.
   features: {
     swipe: true, scripts: true, inbox: true,
@@ -47,6 +48,23 @@ export const CONFIG = read();
 export const HOUSE = CONFIG.house.slug;
 export const PORT = +(process.env.HQ_PORT || CONFIG.port);
 export const feature = (name) => !!CONFIG.features[name];
+
+// Is this request addressed to this Mac? The Host must be this Mac (localhost, its .local or Tailscale name, a
+// tailnet/LAN IP), never another site's domain: that blocks DNS rebinding, where a web page's domain is pointed at
+// 127.0.0.1 so the page can read HQ as if it were its own site. The server checks this on every path.
+export function hostIsThisMac(req) {
+  const name = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return ['localhost', '127.0.0.1', '::1'].includes(name) || name.endsWith('.ts.net') || name.endsWith('.local')
+    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/.test(name) || /^(10|192\.168)\./.test(name) || name === os.hostname().toLowerCase();
+}
+// …and sent by HQ's own pages: if the browser sent an Origin, it must be that same host, so other sites can't call
+// the API. The server checks this on every /api path.
+export function sameApp(req) {
+  if (!hostIsThisMac(req)) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try { return new URL(origin).host.toLowerCase() === String(req.headers.host).toLowerCase(); } catch { return false; }
+}
 
 // Folders. Your content folder holds one folder per client (<Clients>/<Client name>/01 Weekly/…), your own posts
 // (<My Posts>/<one folder per post>/) and drafts that clients shouldn't see (<Internal>/<Clients>/<Client name>/…).

@@ -34,6 +34,9 @@ export const ACTORS = {
   claude:    { label: 'Claude',    color: N },
   owner:    { label: 'You',    color: N },
   instagram: { label: 'Instagram', color: N },
+  facebook:  { label: 'Facebook',  color: N },
+  youtube:   { label: 'YouTube',   color: N },
+  linkedin_page: { label: 'LinkedIn', color: N },
   system:    { label: 'HQ',        color: N },
 };
 
@@ -60,21 +63,24 @@ export function checkItem(item) {
   const videos = media.filter((m) => m.type === 'video');
   const s = captionStats(item.caption);
   const out = [];
-  const add = (id, ok, label, level = 'error') => out.push({ id, ok: !!ok, level, label });
+  // `not` is what it says while it isn't so ("No video yet" rather than a crossed "Has media")
+  const add = (id, ok, label, level = 'error', not = label) => out.push({ id, ok: !!ok, level, label: ok ? label : not });
 
-  add('media', media.length > 0, 'Has media');
+  add('media', media.length > 0, 'Has media', 'error', item.kind === 'reel' ? 'No video yet' : item.kind === 'carousel' ? 'No slides yet' : 'No picture or video yet');
+  const empty = media.map((m, i) => [(m.path || '').split('/').pop().replace(/\.[^.]+$/, ''), i + 1]).filter(([n]) => item.meta?.photoWanted?.[n]);
+  if (empty.length) add('photo', false, `Add your photo to slide ${empty.map(([, n]) => n).join(', ')}`);
   if (item.kind === 'carousel') {
-    add('count', media.length >= LIMITS.carouselMin && media.length <= LIMITS.carouselMax, `2–20 slides (${media.length})`);
+    if (media.length) add('count', media.length >= LIMITS.carouselMin && media.length <= LIMITS.carouselMax, `2–20 slides (${media.length})`);
   }
   if (item.kind === 'reel') {
-    add('one-video', videos.length === 1 && images.length === 0, 'One video');
+    if (media.length) add('one-video', videos.length === 1 && images.length === 0, 'One video', 'error', videos.length ? 'More than one file: a reel is one video' : 'A reel needs a video, not a picture');
     const v = videos[0];
     if (v?.duration) add('duration', v.duration >= LIMITS.reelMinSec && v.duration <= LIMITS.reelMaxSec, `3s – 15min (${Math.round(v.duration)}s)`);
     if (v?.w && v?.h) add('vertical', Math.abs(v.w / v.h - 9 / 16) < 0.05, '9:16 vertical', 'warn');
   }
-  if (item.kind === 'post') add('one-image', media.length === 1, 'One image or video');
+  if (item.kind === 'post' && media.length) add('one-image', media.length === 1, 'One image or video', 'error', 'More than one file: a post is one picture or video');
   if (item.kind === 'story') {
-    add('one', media.length === 1, 'One image or video');
+    if (media.length) add('one', media.length === 1, 'One image or video', 'error', 'More than one file: a story is one picture or video');
     const v = videos[0];
     if (v?.duration) add('story-len', v.duration <= LIMITS.storyMaxSec, `Under 60s (${Math.round(v.duration)}s)`);
   }

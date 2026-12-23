@@ -20,3 +20,4 @@ setup/progress.md
 
 # Drawn on each Mac at build time
 app/hq/public/icon-*.png
+app/hq/public/apple-touch-icon.png

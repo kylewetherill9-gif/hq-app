@@ -1,0 +1,45 @@
+/* Edit text on a slide, full screen (components/SlideEditor.jsx). The header and tool buttons are Trim's (trim.css). */
+.sle { position: fixed; inset: 0; z-index: 110; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 340px; background: #0b0b0c; color: var(--text); outline: none; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); animation: trim-in var(--t-enter) var(--ease); }
+.sle .trim-h { grid-column: 1 / -1; }
+.sle-stage { padding: 8px 24px 24px; min-height: 0; }
+.sle-fit { width: 100%; height: 100%; display: grid; place-items: center; }
+.sle-slide { position: relative; background: #141415; box-shadow: 0 0 0 1px var(--line-2); touch-action: none; user-select: none; -webkit-user-select: none; }
+.sle-slide iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+.sle-slide[data-busy] iframe { opacity: 0.5; transition: opacity 200ms var(--ease); }
+.sle-grab { position: absolute; inset: 0; cursor: grab; } .sle-grab:active { cursor: grabbing; }
+.sle-sel { position: absolute; border-radius: 6px; pointer-events: none; box-shadow: 0 0 0 2px var(--accent), 0 0 0 3px rgba(255, 255, 255, 0.35); }
+.sle-mid { position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--accent); pointer-events: none; }
+.sle-wait { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: #141415; color: var(--text-2); }
+
+.sle-side { min-height: 0; display: flex; flex-direction: column; padding: 0 20px 0 0; }
+.sle-tools { display: flex; align-items: center; margin-left: -12px; }
+.sle-back { display: none; }
+.sle-hint { padding: 8px 0 12px; font-size: 13px; color: var(--text-3); text-wrap: pretty; }
+.sle-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 1px 1px 24px; }
+.sle-row { flex: none; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--r); text-align: left; font-size: 14px; color: var(--text-2); transition: background-color 160ms var(--ease), color 160ms var(--ease); }
+.sle-row > .ellip { flex: 1; } .sle-row:hover { background: var(--raised); color: var(--text); }
+.sle-row.gone > .ellip { text-decoration: line-through; color: var(--text-3); }
+.sle-dot { flex: none; font-size: 12px; color: var(--text-3); }
+.sle-box { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-md); background: var(--panel); box-shadow: inset 0 0 0 1px var(--accent); }
+.sle-box .textarea { resize: none; field-sizing: content; max-height: 200px; }
+.sle-fixed { font-size: 14px; } .sle-fixed span { display: block; margin-top: 4px; font-size: 13px; color: var(--text-3); }
+.sle-size { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); }
+.sle-size input { flex: 1; min-width: 40px; } .sle-size .mono { width: 40px; text-align: right; }
+.sle-acts { display: flex; gap: 4px; margin: -2px -8px -4px; }
+.sle-also { display: flex; gap: 8px; padding: 12px 0 0; font-size: 13px; color: var(--text-3); text-wrap: pretty; } .sle-also svg { flex: none; margin-top: 2px; }
+
+@media (max-width: 720px) {
+  .sle { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+  .sle-stage { padding: 4px 16px 12px; }
+  .sle-side { height: 40dvh; padding: 0 16px; border-top: 1px solid var(--line); }
+  .sle-side .trim-tool { flex-direction: row; min-width: 0; height: 44px; padding: 0 10px; gap: 6px; font-size: 14px; }
+  .sle-tools { margin: 4px -10px 0; } .sle-back { display: inline-flex; color: var(--text); }
+  .sle-hint { padding: 4px 0 8px; }
+  .sle-side.has .sle-hint, .sle-side.has .sle-row, .sle-side.has .sle-also { display: none; } /* one text at a time */
+  .sle-row { min-height: 44px; }
+  .sle-list { padding-bottom: 12px; }
+  .sle-box { padding: 0; background: none; box-shadow: none; }
+  .sle-box .textarea { max-height: 120px; }
+  .sle-acts .btn, .sle-size .btn { height: 44px; min-width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .sle { animation: none; } }

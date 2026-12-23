@@ -1,10 +1,10 @@
 {
-  "appName": "Kyle HQ",
-  "appId": "kylehq",
+  "appName": "My HQ",
+  "appId": "myhq",
   "port": 4848,
   "owner": {
-    "name": "Kyle",
-    "email": "kyle@example.com",
+    "name": "Your Name",
+    "email": "you@example.com",
     "phone": ""
   },
   "house": {
@@ -12,20 +12,21 @@
     "name": "My Business",
     "handle": "mybusiness"
   },
-  "niche": "painting contractors",
-  "clientsLabel": "Brands",
+  "niche": "",
+  "clientsLabel": "Spaces",
   "contentRoot": "~/HQ Content",
   "ownPostsFolder": "My Posts",
   "clientsFolder": "Clients",
   "internalFolder": "Internal (not shared)",
   "musicFolder": "",
+  "reelWork": "",
   "features": {
     "swipe": true,
     "scripts": true,
     "inbox": true,
-    "pipeline": false,
-    "planner": false,
-    "insights": false,
+    "pipeline": true,
+    "planner": true,
+    "insights": true,
     "edits": false,
     "reelMaker": false,
     "videoLab": false,

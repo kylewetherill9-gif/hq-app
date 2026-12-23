@@ -124,7 +124,7 @@ def save(con, handle, seen, prof):
                       url=p.get("url") or S.post_url(c, fmt),
                       likes_hidden=1 if str(p.get("countsHidden")) == "True" else 0)
         con.execute("UPDATE posts SET pinned=? WHERE code=?", (1 if str(p.get("isPinned")) == "True" else 0, c))
-        if m and isinstance(m[0], dict) and m[0].get("url"):
+        if m and isinstance(m[0], dict) and str(m[0].get("url") or "").startswith("http"):
             covers[c] = m[0]["url"]
     return covers
 
@@ -144,15 +144,25 @@ def fetch_covers(con, covers, top):
             if r["thumb"] and os.path.exists(os.path.join(THUMBS, r["thumb"])):
                 continue
             f = os.path.join(THUMBS, c + ".jpg")
+            raw, tmp = f + ".raw", f + ".new.jpg"
             try:
-                req = urllib.request.Request(covers[c], headers={"User-Agent": "Mozilla/5.0"})
-                with urllib.request.urlopen(req, timeout=30) as resp, open(f, "wb") as out:
-                    out.write(resp.read())
-                subprocess.run(["sips", "-Z", "540", f], capture_output=True, timeout=30)
+                if not os.path.exists(f):  # HQ may have kept it already
+                    req = urllib.request.Request(covers[c], headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req, timeout=30) as resp, open(raw, "wb") as out:
+                        out.write(resp.read(20_000_000))
+                    # 540 wide is sharp on an iPhone tile; made beside it and moved in whole, so a bad download never shows
+                    r2 = subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "75", "--resampleWidth", "540", raw, "--out", tmp], capture_output=True, timeout=30)
+                    if r2.returncode or not os.path.exists(tmp) or os.path.getsize(tmp) < 500:
+                        raise ValueError("not a picture")
+                    os.replace(tmp, f)
                 con.execute("UPDATE posts SET thumb=? WHERE code=?", (c + ".jpg", c))
                 got += 1
             except Exception as e:  # noqa: BLE001
                 print("  ! cover %s: %s" % (c, str(e)[:80]))
+            finally:
+                for x in (raw, tmp):
+                    if os.path.exists(x):
+                        os.remove(x)
     return got
 
 

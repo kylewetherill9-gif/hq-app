@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR } from './env.js';
 import { CONFIG, HOUSE, ownPostsDir } from './config.js';
+import { cookLocked, sentWords } from '../src/lib/platforms.js';
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 export const db = new DatabaseSync(path.join(DATA_DIR, 'hq.db'));
@@ -81,7 +82,9 @@ export function setSetting(key, value) {
 }
 export function allSettings() {
   const out = { ...DEFAULTS };
-  for (const r of db.prepare('SELECT key, value FROM settings').all()) out[r.key] = JSON.parse(r.value);
+  // pf:* is preflight's check cache (about 190 KB): the server reads it with getSetting; the screens never need it,
+  // and leaving it in made every 15-second dashboard refresh that much heavier.
+  for (const r of db.prepare("SELECT key, value FROM settings WHERE key NOT LIKE 'pf:%'").all()) out[r.key] = JSON.parse(r.value);
   return out;
 }
 
@@ -90,12 +93,33 @@ export function log(actor, verb, text, itemId = null, meta = null) {
   db.prepare('INSERT INTO activity(ts, actor, verb, item_id, text, meta) VALUES(?, ?, ?, ?, ?, ?)')
     .run(now(), actor, verb, itemId, text, meta ? JSON.stringify(meta) : null);
   changed('activity');
+  bus.emit('log', { actor, verb, item_id: itemId, text }); // phone alerts listen (push.js)
 }
 export function activity({ limit = 60, itemId } = {}) {
   const rows = itemId
     ? db.prepare('SELECT * FROM activity WHERE item_id = ? ORDER BY id DESC LIMIT ?').all(itemId, limit)
     : db.prepare('SELECT * FROM activity ORDER BY id DESC LIMIT ?').all(limit);
   return rows.map((r) => ({ ...r, meta: r.meta ? JSON.parse(r.meta) : null }));
+}
+
+// Home's Updates: what's worth telling the owner, not every step. Leaves out the owner's own taps, the steps on the
+// way to a result (writing, re-reading slides, moving a card) and test cards; keeps each side's newest line per post, so
+// "couldn't send" disappears once it was sent; and folds three or more of the same thing on one day into one line.
+const STEPS = new Set(['writing', 'refreshed', 'edited', 'added', 'moved', 'cover', 'undo', 'restored', 'deleted']);
+const TEST_CARD = /“ZZ |\((delete me|auto-deleted)\)/;
+const FOLDED = { captions: (n) => `Wrote captions for ${n} posts`, assist: (n) => `Helped on ${n} posts`, created: (n) => `Made ${n} new posts`, planned: (n) => `Copied the style of ${n} posts` };
+export function news(limit = 20) {
+  const rows = activity({ limit: 600 });
+  const test = new Set(rows.filter((r) => r.item_id && TEST_CARD.test(r.text || '')).map((r) => r.item_id));
+  const seen = new Set(), out = [], folds = new Map();
+  for (const r of rows) {
+    if (r.actor === 'owner' || STEPS.has(r.verb) || test.has(r.item_id) || TEST_CARD.test(r.text || '')) continue;
+    if (r.item_id) { const p = `${r.actor} ${r.item_id}`; if (seen.has(p)) continue; seen.add(p); }
+    const k = FOLDED[r.verb] && `${r.actor} ${r.verb} ${new Date(r.ts).toDateString()}`;
+    if (k) { if (folds.has(k)) { folds.get(k).rows.push(r); continue; } const f = { fold: true, rows: [r] }; folds.set(k, f); out.push(f); } else out.push(r);
+  }
+  return out.flatMap((r) => (!r.fold ? [r] : r.rows.length < 3 ? r.rows : [{ ...r.rows[0], item_id: null, text: FOLDED[r.rows[0].verb](r.rows.length) }]))
+    .sort((a, b) => b.id - a.id).slice(0, limit);
 }
 
 // ---- items ----
@@ -111,8 +135,11 @@ function hydrate(r) {
 export const getItem = (id) => hydrate(db.prepare('SELECT * FROM items WHERE id = ?').get(id));
 export const listItems = () => db.prepare('SELECT * FROM items ORDER BY sort DESC, updated_at DESC').all().map(hydrate);
 
+// A title is one line. A whole script pasted into it by mistake stays readable, and nothing endless reaches the screens.
+const oneLine = (t) => String(t ?? '').replace(/\s*\n\s*/g, ' ').slice(0, 1000);
 export function createItem(data) {
   const id = data.id || newId();
+  if (data.title) data = { ...data, title: oneLine(data.title) };
   const row = { title: 'Untitled', kind: 'reel', stage: 'idea', media: [], created_by: 'owner', sort: Date.now(), client: HOUSE, ...data };
   const cols = ['id', 'created_at', 'updated_at', ...ITEM_FIELDS.filter((f) => row[f] !== undefined)];
   const vals = [id, now(), now(), ...ITEM_FIELDS.filter((f) => row[f] !== undefined).map((f) => encode(f, row[f]))];
@@ -120,7 +147,21 @@ export function createItem(data) {
   changed('items');
   return getItem(id);
 }
-export function updateItem(id, patch) {
+// Words Cook already has stay as they were sent, whoever writes: a job that finishes late (Claude's captions, the week
+// files) must not make HQ show something that isn't what goes out. The routes say no first; this is the last stop.
+function asSent(id, patch) {
+  if (!('captions' in patch) && !('caption' in patch)) return patch;
+  const cur = getItem(id);
+  if (!cookLocked(cur)) return patch;
+  const out = { ...patch };
+  if (out.captions) out.captions = Object.fromEntries([...new Set([...Object.keys(out.captions), ...Object.keys(cur.captions || {})])]
+    .map((p) => [p, sentWords(cur, p) ? cur.captions?.[p] : out.captions[p]]).filter(([, v]) => v !== undefined));
+  if ('caption' in out && sentWords(cur, 'instagram')) delete out.caption;
+  return out;
+}
+export function updateItem(id, given) {
+  const patch = asSent(id, given);
+  if (typeof patch.title === 'string') patch.title = oneLine(patch.title);
   const keys = Object.keys(patch).filter((k) => ITEM_FIELDS.includes(k));
   if (!keys.length) return getItem(id);
   db.prepare(`UPDATE items SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
@@ -131,6 +172,79 @@ export function updateItem(id, patch) {
 export function deleteItem(id) {
   db.prepare('DELETE FROM items WHERE id = ?').run(id);
   changed('items');
+}
+
+// ---- Recently deleted ----
+// Deleting a post moves its whole row (as JSON) to `trash`; restoring puts it back under the same id. After
+// TRASH_DAYS the row goes for good, with the files HQ itself made for it (data/uploads/<id>/, data/covers/<id>-*).
+// Footage in Drive or the content folders is never touched.
+export const TRASH_DAYS = 30;
+db.exec(`CREATE TABLE IF NOT EXISTS trash (
+  id TEXT PRIMARY KEY, title TEXT, client TEXT, kind TEXT, stage TEXT, scheduled_at TEXT, row TEXT NOT NULL, deleted_at TEXT NOT NULL
+)`);
+const itemCols = () => db.prepare('PRAGMA table_info(items)').all().map((c) => c.name);
+
+export function trashItem(id) {
+  const raw = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
+  if (!raw) return null;
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT OR REPLACE INTO trash(id, title, client, kind, stage, scheduled_at, row, deleted_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(id, raw.title, raw.client || HOUSE, raw.kind, raw.stage, raw.scheduled_at, JSON.stringify(raw), now());
+    db.prepare('DELETE FROM items WHERE id = ?').run(id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  changed('items');
+  return hydrate(raw);
+}
+
+export function listTrash() {
+  return db.prepare('SELECT id, title, client, kind, stage, scheduled_at, deleted_at FROM trash ORDER BY deleted_at DESC').all()
+    .map((r) => ({ ...r, client: r.client || HOUSE, purgeAt: new Date(Date.parse(r.deleted_at) + TRASH_DAYS * 864e5).toISOString() }));
+}
+
+export function restoreItem(id) {
+  const t = db.prepare('SELECT * FROM trash WHERE id = ?').get(id);
+  if (!t) { const e = new Error('It’s no longer in Recently deleted.'); e.status = 404; throw e; }
+  if (db.prepare('SELECT 1 FROM items WHERE id = ?').get(id)) { const e = new Error('A post with the same id is already back.'); e.status = 409; throw e; }
+  const row = JSON.parse(t.row);
+  const cols = itemCols().filter((c) => c in row);
+  db.exec('BEGIN');
+  try {
+    db.prepare(`INSERT INTO items(${cols.join(',')}) VALUES(${cols.map(() => '?').join(',')})`).run(...cols.map((c) => row[c]));
+    db.prepare('DELETE FROM trash WHERE id = ?').run(id);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  changed('items');
+  return getItem(id);
+}
+
+// Does anything else on the calendar (or in Recently deleted) still name this file: another card's pictures, the clips a
+// trim can bring back, a cover? Then it must not be moved, changed or deleted for this card alone.
+export function usedElsewhere(file, id) {
+  const j = JSON.stringify(file).slice(1, -1);
+  return !!db.prepare("SELECT 1 FROM items WHERE id != ? AND (instr(media, ?) OR instr(meta, ?)) LIMIT 1").get(id, j, j)
+    || !!db.prepare('SELECT 1 FROM trash WHERE id != ? AND instr(row, ?) LIMIT 1').get(id, j);
+}
+
+// Gone for good: the row and HQ's own files for it, unless a recycled or repurposed copy still uses them. Only ids HQ makes (hex) reach the file paths.
+export function purgeTrash(id) {
+  const t = db.prepare('SELECT id, title FROM trash WHERE id = ?').get(id);
+  if (!t) return null;
+  db.prepare('DELETE FROM trash WHERE id = ?').run(id);
+  if (/^[0-9a-f]{6,32}$/.test(id)) {
+    const own = path.join(DATA_DIR, 'uploads', id);
+    if (!usedElsewhere(own + path.sep, id)) fs.rmSync(own, { recursive: true, force: true });
+    const covers = path.join(DATA_DIR, 'covers');
+    if (fs.existsSync(covers)) for (const f of fs.readdirSync(covers)) if (f.startsWith(`${id}-`) && !usedElsewhere(f, id)) fs.rmSync(path.join(covers, f), { force: true });
+  }
+  changed('items');
+  return t;
+}
+
+export function purgeOldTrash() {
+  const cut = new Date(Date.now() - TRASH_DAYS * 864e5).toISOString();
+  return db.prepare('SELECT id FROM trash WHERE deleted_at < ?').all(cut).map((r) => purgeTrash(r.id)).filter(Boolean);
 }
 function encode(field, v) {
   if (field === 'media') return JSON.stringify(v || []);

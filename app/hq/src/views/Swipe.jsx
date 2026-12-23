@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon, Empty, useToast } from '../components/ui.jsx';
+import { Icon, Pick, Empty, Loading, useToast, tap, CopyBtn, why } from '../components/ui.jsx';
 import { KINDS } from '../lib/meta.js';
 import { api, useLive, fmt } from '../lib/api.js';
 import { FormatsView, LooksView, RemixView } from './SwipeLayers.jsx';
+import { KeywordBar, InstagramPosts, AccountFind, FindViewer } from '../components/TrendFind.jsx';
+import { useBack } from '../lib/back.js';
 
 // The swipe file: big posters like the client calendars, no tab per client, and one tap turns a post you like into a
 // card for one client or all of them. Posts play inside HQ instead of bouncing out to Instagram.
@@ -21,17 +23,17 @@ export const clientWords = () => {
   const pl = String(HQ().clientsLabel || 'Clients').trim().toLowerCase() || 'clients';
   return { pl, one: pl.endsWith('s') ? pl.slice(0, -1) : pl };
 };
+// key, name on the switch, its heading in swipe/watchlist.md, what it is for
 const fileMeta = (file) => {
   const h = HQ();
   const handle = h.house?.handle ? `@${String(h.house.handle).replace(/^@/, '')}` : 'your own account';
   return file === 'house'
-    ? ['house', 'For me', `For ${houseName()}`, `What to post on ${handle} to win more ${clientWords().pl}.`]
-    : ['clients', 'For my clients', 'For my clients', `Posts${h.niche ? ` from ${h.niche} and accounts like them` : ''} that beat their own usual. Make any of them for every ${clientWords().one} in one tap.`];
+    ? ['house', 'My business', 'For me', `What to post on ${handle} to win more business.`]
+    : ['clients', h.niche ? h.niche[0].toUpperCase() + h.niche.slice(1) : 'My clients', 'For my clients', `Posts${h.niche ? ` from ${h.niche} and accounts like them` : ''} that beat their own usual. Copy the idea with the star.`];
 };
 const FILES = ['clients', 'house'];
 const SORTS = [['top', 'Beat their usual'], ['views', 'Most views'], ['comments', 'Most comments'], ['shares', 'Most shares'], ['likes', 'Most likes'], ['engagement', 'Engagement rate']];
-const FORMATS = [['', 'All'], ['reel', 'Reels'], ['carousel', 'Carousels'], ['image', 'Photos']];
-const FORMAT_TIP = { carousel: 'Several pictures or videos in one post, swiped through', image: 'One single picture' };
+const FORMATS = [['', 'Every format'], ['reel', 'Reels'], ['carousel', 'Carousels'], ['image', 'Photos']];
 const TIMES = [[30, '30 days'], [90, '90 days'], [365, '1 year'], [0, 'All time']];
 const date = (s) => (s ? new Date(s.replace(' ', 'T')) : null);
 const day = (s) => (s ? date(s).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
@@ -39,10 +41,10 @@ const day = (s) => (s ? date(s).toLocaleDateString('en-CA', { month: 'short', da
 const stamp = (s) => {
   const d = date(s);
   if (!d || Number.isNaN(+d)) return '';
-  const t = d.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
+  const t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? `today ${t}` : `${d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}, ${t}`;
 };
-const shortDay = (s) => {
+export const shortDay = (s) => {
   if (!s) return '';
   const d = date(s);
   return d.toLocaleDateString('en-CA', d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', year: 'numeric' });
@@ -53,11 +55,13 @@ export const times = (p) => {
   const c = (p.cOk ?? (p.comments || 0) >= 25) && (p.cscore || 0) > (p.score || 0) ? { v: p.cscore, k: 'comments' } : p.score ? { v: p.score, k: p.metric === 'views' ? 'views' : p.metric } : null;
   return c && c.v >= 1 ? { text: `${r1(c.v)}×`, k: c.k, hot: c.v >= 10, warm: c.v >= 5 } : null;
 };
-const nums = (p) => [
+export const nums = (p) => [
   p.views != null && { ic: 'Play', v: p.views, k: 'views' }, p.reach != null && { ic: 'Radar', v: p.reach, k: 'reach' },
   { ic: 'Heart', v: p.likes, hidden: p.likesHidden && p.likes == null, k: 'likes' }, { ic: 'MessageCircle', v: p.comments, k: 'comments' },
   p.shares != null && { ic: 'Send', v: p.shares, k: 'shares' }, p.saves != null && { ic: 'Bookmark', v: p.saves, k: 'saves' },
 ].filter(Boolean);
+// On a card every number gets four characters at most, so the row stays one line; the open post shows it in full.
+const short = (n) => (n >= 1000 && n < 1e4 ? `${(Math.floor(n / 100) / 10).toFixed(1).replace(/\.0$/, '')}K` : fmt(n));
 const firstName = (n = '') => n.split(' ')[0];
 const hashQs = () => new URLSearchParams(location.hash.split('?')[1] || '');
 export const isReel = (p) => p.format === 'reel' || (p.format !== 'carousel' && p.format !== 'image' && p.duration > 0);
@@ -66,6 +70,13 @@ export const kindOf = (p) => KINDS[KIND[p.format]] || KINDS.post;
 // A post's picture; if the file can't load, the kind icon shows instead of a broken image.
 export function Pic({ src, icon, size = 24, className = 'sb-ph' }) {
   const [bad, setBad] = useState(null);
+  const tries = useRef(0);
+  // Instagram sometimes refuses covers for a few minutes: ask again by itself, so the picture appears without a reload.
+  useEffect(() => {
+    if (!bad || !bad.startsWith('/swipe-ig/') || tries.current >= 5) return undefined;
+    const t = setTimeout(() => { tries.current += 1; setBad(null); }, 75e3 + Math.random() * 15e3);
+    return () => clearTimeout(t);
+  }, [bad]);
   return src && bad !== src ? <img src={src} alt="" loading="lazy" draggable={false} onError={() => setBad(src)} /> : <span className={className}><Icon name={icon} size={size} /></span>;
 }
 
@@ -122,14 +133,33 @@ export default function Swipe({ editItem }) {
   const [days, setDays] = useState(+(qs0.get('days') ?? 365));
   const [group, setGroup] = useState(qs0.get('group') || '');
   const [saved, setSaved] = useState(qs0.get('saved') === '1');
-  const [q, setQ] = useState('');
-  const [dq, setDq] = useState('');
+  const [q, setQ] = useState(qs0.get('q') || '');
+  const [dq, setDq] = useState(qs0.get('q') || '');
+  // Where the search looks: the library, or Instagram itself (asked on Enter, a saved keyword, or a pause in typing).
+  const [ig, setIg] = useState(qs0.get('on') === 'ig');
+  const [iq, setIq] = useState(qs0.get('q') || '');
+  const [found, setFound] = useState(null); // { p, list }: a post from Instagram that isn't in the library
+  const searchRef = useRef(null);
   const [limit, setLimit] = useState(63);
   const [open, setOpen] = useState(qs0.get('post'));
   const [make, setMake] = useState(null);
   const clients = useClients();
   const { data: made } = useLive('/api/swipe/made');
-  useEffect(() => { const t = setTimeout(() => setDq(q), 200); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 200); return () => clearTimeout(t); }, [q]);
+  useEffect(() => { const t = setTimeout(() => setIq(q.trim()), 1200); return () => clearTimeout(t); }, [q]);
+  // "/" or ⌘F jumps to the search, like Mail and Finder; Esc in it clears it.
+  useEffect(() => {
+    const k = (e) => {
+      if (open || make || found || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
+      if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f')) { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [open, make, found]);
+  useBack(open || found, () => { setOpen(null); setFound(null); });
+  useBack(make, () => setMake(null));
+  // Searching from Formats, Looks or Made for you shows matching posts; Accounts filters its own list.
+  const search = (v) => { setQ(v); if (v.trim() && !['posts', 'viral', 'accounts'].includes(view)) setView('posts'); };
   useEffect(() => { setLimit(63); }, [file, view, sort, format, days, group, saved, dq]);
   useEffect(() => { setGroup(''); }, [file]);
   useEffect(() => {
@@ -146,31 +176,41 @@ export default function Swipe({ editItem }) {
     if (days !== 365) s.set('days', days);
     if (group) s.set('group', group);
     if (saved) s.set('saved', '1');
+    if (dq) s.set('q', dq);
+    if (ig && ['posts', 'viral', 'accounts'].includes(view)) s.set('on', 'ig');
     if (view === 'formats' && fmtId) s.set('fmt', fmtId);
     if (open) s.set('post', open);
     const h = `#/swipe${s.toString() ? `?${s}` : ''}`;
-    if (location.hash !== h) history.replaceState(null, '', h);
-  }, [file, view, sort, format, days, group, saved, open, fmtId]);
+    if (location.hash !== h) history.replaceState(history.state, '', h);
+  }, [file, view, sort, format, days, group, saved, open, fmtId, dq, ig]);
 
-  const grid = view === 'posts' || view === 'viral';
+  const searchable = ['posts', 'viral', 'accounts'].includes(view), onIg = ig && searchable && (view === 'accounts' || !!q.trim());
+  const people = view === 'accounts' || iq.startsWith('@');
+  const pickWord = (w) => { search(w); setIq(w.trim()); setDq(w.trim()); };
+  const openFound = (p, list) => (p.known ? setOpen(p.code) : setFound({ p, list }));
+  const grid = (view === 'posts' || view === 'viral') && !onIg;
   const query = new URLSearchParams({ file, sort, days, limit, ...(view === 'viral' ? { hits: 'wonders' } : {}), ...(format ? { format } : {}), ...(group ? { group } : {}), ...(saved ? { saved: '1' } : {}), ...(dq ? { q: dq } : {}) });
-  const { data } = useLive(grid ? `/api/swipe/board?${query}` : null);
-  const { data: accounts } = useLive(view === 'accounts' ? `/api/swipe/board/accounts?file=${file}` : null);
+  const { data, error: boardErr, reload: reloadBoard } = useLive(grid ? `/api/swipe/board?${query}` : null);
+  const { data: accountsAll } = useLive(view === 'accounts' && !onIg ? `/api/swipe/board/accounts?file=${file}` : null);
+  const accounts = useMemo(() => {
+    if (!accountsAll || !dq) return accountsAll;
+    const words = dq.toLowerCase().replace(/@/g, '').split(/\s+/).filter(Boolean);
+    return accountsAll.filter((a) => { const hay = [a.username, a.name, a.niche, a.why].join(' ').toLowerCase(); return words.every((w) => hay.includes(w)); });
+  }, [accountsAll, dq]);
   const { data: totals, setData: setTotals } = useLive(`/api/swipe/stats?file=${file}`);
   const meta = fileMeta(file);
   const codes = data?.posts?.map((p) => p.code) || [];
   const groups = totals?.groups || [];
   const groupLabel = Object.fromEntries([...groups.map((g) => [g.id, g.label]), ['own', 'Ours']]);
   const unset = totals && !totals.watchedAll && !totals.library;
-  const TABS = [...(remixOn ? [['made', 'Made for you']] : []), ['posts', 'Posts'], ['viral', 'Viral hits'], ['formats', 'Formats'], ['looks', 'Looks'], ['accounts', 'Accounts']];
+  const TABS = [...(remixOn ? [['made', 'Made for you']] : []), ['posts', 'Posts'], ['viral', 'Viral hits'], ['formats', 'Formats'], ...(totals?.looks || view === 'looks' || feat('stylePicks') ? [['looks', 'Looks']] : []), ['accounts', 'Accounts']];
 
   return (
     <div className="swipe sb">
       <div className="page sb-head">
         <div className="ph">
           <div>
-            <span className="eyebrow">Swipe file</span>
-            <h1>{meta[2]}</h1>
+            <h1>Trending</h1>
             <p className="faint sb-sub">{meta[3]}</p>
           </div>
           <div className="acts">
@@ -183,28 +223,47 @@ export default function Swipe({ editItem }) {
         </div>
         <PullWarning st={totals} />
         {unset && <SetupNote />}
+        <div className="sb-searchbar">
+          <Icon name="Search" size={18} />
+          <input ref={searchRef} type="search" className="input" value={q} onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ(''); } else if (e.key === 'Enter') { setIq(q.trim()); setDq(q.trim()); } }}
+            placeholder={view !== 'accounts' ? 'Search a topic or an @account' : ig ? 'Type any @handle, or a name' : 'Search accounts by handle, name or niche'}
+            aria-label="Search Trending" enterKeyHint="search" autoComplete="off" spellCheck={false} />
+          {q ? <button className="ibtn sb-clear" aria-label="Clear search" onClick={() => { setQ(''); setIq(''); searchRef.current?.focus(); }}><Icon name="X" size={15} /></button>
+            : <kbd className="sb-kbd" aria-hidden="true">/</kbd>}
+          {dq && !onIg && (grid ? data : accounts) && <span className="sb-found">{grid ? `${fmt(data.total)} post${data.total === 1 ? '' : 's'}` : `${accounts.length} account${accounts.length === 1 ? '' : 's'}`}</span>}
+        </div>
+        <KeywordBar file={file} q={q} onPick={pickWord} />
         <div className="sb-filters">
           <div className="seg">{TABS.map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => { setView(k); if (k === 'formats') setFmtId(null); }}
-            title={k === 'viral' ? 'Posts that went viral: far beyond anything the account does again and again' : k === 'formats' ? 'Repeatable ideas and which ones are rising' : k === 'looks' ? 'Visual styles with their templates and the clients they are approved for' : k === 'made' ? `What the morning remix run made for each ${clientWords().one} from the best new posts: yes or no` : undefined}>{k === 'viral' && <Icon name="Zap" size={13} />}{k === 'made' && <Icon name="Sparkles" size={13} />}{l}{k === 'made' && remixWaiting ? <span className="badge" style={{ marginLeft: 6 }}>{remixWaiting}</span> : null}</button>)}</div>
-          {grid && groups.length > 1 && <div className="seg">{[{ id: '', label: 'All' }, ...groups].map((g) => <button key={g.id} className={group === g.id ? 'on' : ''} onClick={() => setGroup(g.id)}>{g.label}</button>)}</div>}
-          {grid && <>
-            <div className="seg">{FORMATS.map(([k, l]) => <button key={k} className={format === k ? 'on' : ''} title={FORMAT_TIP[k]} onClick={() => setFormat(k)}>{l}</button>)}</div>
-            <div className="seg">{TIMES.map(([k, l]) => <button key={k} className={days === k ? 'on' : ''} onClick={() => setDays(k)}>{l}</button>)}</div>
-            <select className="input sb-sort" value={sort} onChange={(e) => setSort(e.target.value)}>{SORTS.map(([k, l]) => <option key={k} value={k}>Sort: {l}</option>)}</select>
+            title={k === 'viral' ? 'Posts that went viral: far beyond anything the account does again and again' : k === 'formats' ? 'Repeatable ideas and which ones work now' : k === 'looks' ? 'Visual styles with their templates and the clients they are approved for' : k === 'made' ? `What the morning remix run made for each ${clientWords().one} from the best new posts: yes or no` : undefined}>{k === 'viral' && <Icon name="Zap" size={13} />}{k === 'made' && <Icon name="Sparkles" size={13} />}{l}{k === 'made' && remixWaiting ? <span className="badge" style={{ marginLeft: 6 }}>{remixWaiting}</span> : null}</button>)}</div>
+          {searchable && (q.trim() || view === 'accounts') && (
+            <div className="seg tf-where" role="group" aria-label="Where to look">
+              <button className={!onIg ? 'on' : ''} onClick={() => setIg(false)}>{view === 'accounts' ? 'Watched' : 'Your library'}</button>
+              <button className={onIg ? 'on' : ''} onClick={() => { setIg(true); setIq(q.trim()); if (view === 'accounts') searchRef.current?.focus(); }}><Icon name="Instagram" size={14} />{view === 'accounts' ? 'Look up any account' : 'All of Instagram'}</button>
+            </div>
+          )}
+          {grid && <div className="sb-narrow">
+            {groups.length > 1 && <Pick label="Whose posts" value={group} onChange={setGroup} options={[['', 'Every account'], ...groups.map((g) => [g.id, g.label])]} />}
+            <Pick label="Format" value={format} onChange={setFormat} options={FORMATS} />
+            <Pick label="How far back" value={days} onChange={setDays} base={365} options={TIMES} />
+            <Pick label="Sort by" value={sort} onChange={setSort} options={SORTS} />
             <button className={`btn sm ${saved ? 'primary' : 'ghost'}`} onClick={() => setSaved(!saved)}><Icon name="Bookmark" size={14} />My saves</button>
-            <div className="sw-search sb-search"><Icon name="Search" size={16} /><input className="input" placeholder="Search captions and accounts" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-          </>}
+          </div>}
         </div>
       </div>
 
       {grid && (
         <div className="page sb-grid-page">
           {view === 'viral' && (
-            <p className="sb-wonder-note"><Icon name="Zap" size={14} />Viral hits: posts that went far beyond anything the account does again and again. At least 20× its usual, and at least 3× its fifth-best post, so an account's lucky spikes sit here together. Timing and luck play a part; steal the hook. Posts is what accounts do well again and again.</p>
+            <p className="sb-wonder-note"><Icon name="Zap" size={14} />Far past what the account ever gets: at least 20× its usual and 3× its fifth-best post. Luck plays a part, so steal the hook.</p>
           )}
-          {!data ? <div className="card"><Empty icon="Loader" title="Loading" /></div>
+          {!data ? <div className="card"><Loading error={boardErr} retry={reloadBoard} /></div>
             : !data.posts.length ? <div className="card">{unset || !totals?.posts
-              ? <Empty icon="Inbox" title="Nothing in this swipe file yet" sub={totals?.watched ? 'Press Refresh now to pull the watched accounts.' : `Add accounts under "# ${meta[1]}" in swipe/watchlist.md, then press Refresh now.`} />
+              ? <Empty icon="Inbox" title="Nothing here yet" sub={totals?.watched ? 'Press Refresh now to pull the watched accounts.' : `Add accounts under "# ${meta[2]}" in swipe/watchlist.md, then press Refresh now.`} />
+              : dq ? <Empty icon="SearchX" title={`Nothing matches “${dq}”`} sub="Look on Instagram itself, or try fewer words.">
+                  <button className="btn primary sm" onClick={() => { setIg(true); setIq(q.trim()); }}><Icon name="Instagram" size={14} />Search Instagram</button>
+                  {(days > 0 || format || group || saved) && <button className="btn sm" onClick={() => { setDays(0); setFormat(''); setGroup(''); setSaved(false); }}>Search my whole library</button>}</Empty>
               : <Empty icon="SearchX" title="Nothing matches" sub="Try a longer time range or another filter." />}</div>
             : <>
               <div className="sb-grid">
@@ -219,7 +278,9 @@ export default function Swipe({ editItem }) {
           </p>
         </div>
       )}
-      {view === 'accounts' && <AccountList list={accounts} onOpen={setOpen} />}
+      {view === 'accounts' && !onIg && <AccountList list={accounts} onOpen={setOpen} onLook={(h) => { setIg(true); pickWord(h); }} />}
+      {onIg && <div className="page sb-grid-page">{people ? <AccountFind q={iq} file={file} groups={groups} onPick={pickWord} onOpen={openFound} /> : <InstagramPosts q={iq} onOpen={openFound} />}</div>}
+      {found && <FindViewer p={found.p} list={found.list} spaces={clients.list} onGo={(p) => (p.known ? (setFound(null), setOpen(p.code)) : setFound({ ...found, p }))} onClose={() => setFound(null)} onAccount={(h) => { setFound(null); setIg(true); pickWord(h); }} editItem={(id) => { setFound(null); editItem?.(id); }} />}
       {view === 'formats' && <FormatsView file={file} clients={clients} editItem={editItem} openId={fmtId} setOpenId={setFmtId} onOpen={(code, list) => { setOpenList(list); setOpen(code); }} />}
       {view === 'made' && remixOn && <RemixView editItem={editItem} onOpen={(code, list) => { setOpenList(list); setOpen(code); }} />}
       {view === 'looks' && <LooksView clients={clients} editItem={editItem} onOpen={(code, list) => { setOpenList(list); setOpen(code); }} />}
@@ -262,14 +323,14 @@ function Updates({ st, setSt }) {
   const low = t?.usd != null && t.usd < 1;
   const was = useRef(false);
   useEffect(() => {
-    if (was.current && r && !r.running) toast(r.ok === false ? 'The refresh stopped early: see data/swipe/daily.log' : 'Swipe file refreshed', r.ok === false ? 'err' : undefined);
+    if (was.current && r && !r.running) toast(r.ok === false ? 'The refresh stopped early: see data/swipe/daily.log' : 'Trending refreshed', r.ok === false ? 'err' : undefined);
     was.current = !!r?.running;
   }, [r?.running]);
   const go = async () => {
     try {
       const res = await api('/api/swipe/refresh', { method: 'POST' });
       setSt((d) => (d ? { ...d, ...res } : d));
-      toast(res.refresh?.already ? 'Already refreshing' : 'Refreshing the swipe file');
+      toast(res.refresh?.already ? 'Already refreshing' : 'Refreshing Trending');
     } catch (e) { toast(e.message, 'err'); }
   };
   return (
@@ -292,7 +353,7 @@ function Updates({ st, setSt }) {
           <div className="faint">{[r.of, r.minutes != null ? `${r.minutes} min so far` : ''].filter(Boolean).join(' · ')}{r.by === 'the nightly run' ? ' (the nightly run)' : ''}</div>
         </div>
       ) : (
-        <div className="sb-when faint" title="Turn the nightly refresh on once with: bash scripts/swipe/install-nightly.sh">{st?.lastRun ? `Updated ${stamp(st.lastRun)}` : 'Not updated yet'}<br />Refreshes every night at 4:30</div>
+        <div className="sb-when faint" title="Turn the nightly refresh on once with: bash scripts/swipe/install-nightly.sh">{st?.lastRun ? `Updated ${stamp(st.lastRun)}` : 'Not updated yet'}<br /><span className="sb-nightly">Refreshes every night at 4:30</span></div>
       )}
       <button className="btn sb-refbtn" onClick={go} disabled={!st || r?.running} title="Pull every watched account's newest posts through treg and score them again (about half a cent of credit per account)">
         <Icon name="RefreshCw" size={15} className={r?.running ? 'spin' : ''} />{r?.running ? 'Refreshing…' : 'Refresh now'}
@@ -306,7 +367,7 @@ function SetupNote() {
   return (
     <div className="card sb-warn">
       <Icon name="Info" size={16} />
-      <span><b>Your swipe file is empty.</b> List the accounts to watch in <code>swipe/watchlist.md</code> (the steps are at the top of the file),
+      <span><b>Trending is empty.</b> List the accounts to watch in <code>swipe/watchlist.md</code> (the steps are at the top of the file),
         set up <a href="https://treg.to" target="_blank" rel="noreferrer">treg</a> once, then press Refresh now.
         To refresh every night at 4:30, run <code>bash scripts/swipe/install-nightly.sh</code> once.</span>
     </div>
@@ -336,7 +397,7 @@ function Tile({ p, wonders, clients, made, onOpen, onMake, editItem, onFormat })
   const reel = isReel(p);
   const hov = useRef(null);
   return (
-    <div className="sb-tile" onClick={() => onOpen(p.code)}
+    <div className="sb-tile" {...tap(() => onOpen(p.code))}
       onMouseEnter={() => { if (reel) hov.current = setTimeout(() => prefetch(p.code), 350); }}
       onMouseLeave={() => clearTimeout(hov.current)}>
       <div className="sb-poster">
@@ -345,19 +406,19 @@ function Tile({ p, wonders, clients, made, onOpen, onMake, editItem, onFormat })
         <span className="sb-k"><Icon name={k.icon} size={12} />{p.format === 'carousel' && p.slides > 1 ? p.slides : reel && p.duration ? dur(p.duration) : ''}</span>
         {t && <span className={`sb-xb ${t.hot ? 'hot' : t.warm ? 'warm' : ''}`} title={`${t.text} the account's usual ${t.k}${p.wonder ? ' · a viral hit' : ''}`}>{p.wonder && !wonders && <Icon name="Zap" size={11} />}{t.text}<i>{t.k}</i></span>}
         <span className="sb-pl"><Icon name={reel ? 'Play' : 'GalleryHorizontal'} size={22} /></span>
-        <button className="sb-mk" onClick={(e) => { e.stopPropagation(); onMake(p); }}><Icon name="Sparkles" size={14} />Make it</button>
+        <button className="sb-mk" aria-label="Make it" onClick={(e) => { e.stopPropagation(); onMake(p); }}><Icon name="Sparkles" size={14} /><span>Make it</span></button>
       </div>
       <div className="sb-info">
         <div className="sb-u"><b>@{p.username}</b><span>{shortDay(p.posted)}</span></div>
         <div className="sb-st">
           {nums(p).filter((n) => n.k !== 'reach' && n.k !== 'saves').map((n) => (
-            <span key={n.k} title={n.k}><Icon name={n.ic} size={12} />{n.hidden ? 'hidden' : fmt(n.v)}</span>
+            <span key={n.k} title={n.k}><Icon name={n.ic} size={12} />{n.hidden ? 'hidden' : short(n.v)}</span>
           ))}
         </div>
         {(made?.length > 0 || p.saved || p.formats?.length > 0) && (
           <div className="sb-tags">
             {p.saved && <span className="chip sm" title="You saved this"><Icon name="Bookmark" size={10} />saved</span>}
-            {p.formats?.slice(0, 2).map((f) => <button key={f.id} className="chip sm sb-fmt" title={`Format: ${f.name} · open it`} onClick={(e) => { e.stopPropagation(); onFormat?.(f.id); }}><Icon name="Shapes" size={10} />{f.name}</button>)}
+            {p.formats?.slice(0, 2).map((f) => <button key={f.id} className="chip sm sb-fmt" title={`Format: ${f.name} · open it`} onClick={(e) => { e.stopPropagation(); onFormat?.(f.id); }}><Icon name="Shapes" size={10} /><span className="ellip">{f.name}</span></button>)}
             <MadeChips list={made} clients={clients} editItem={editItem} />
           </div>
         )}
@@ -366,16 +427,16 @@ function Tile({ p, wonders, clients, made, onOpen, onMake, editItem, onFormat })
   );
 }
 
-function AccountList({ list, onOpen }) {
+function AccountList({ list, onOpen, onLook }) {
   if (!list) return <div className="page"><div className="card"><Empty icon="Loader" title="Loading" /></div></div>;
   return (
     <div className="page sb-list-page">
-      <div className="card sb-list">
+      {!list.length ? <div className="card"><Empty icon="SearchX" title="No accounts match" sub="Try a handle, a name or a niche." /></div> : <div className="card sb-list">
         <div className="sb-arow head"><span>Account</span><span>Posts</span><span>Usual views</span><span>Best views</span><span title="Posts at 5× their usual or more">Hits</span><span>Their best posts</span></div>
         {list.map((a) => (
           <div key={a.username} className="sb-arow">
             <span className="sb-main">
-              <span className="sb-who"><a href={`https://www.instagram.com/${a.username}/`} target="_blank" rel="noreferrer"><b>@{a.username}</b></a></span>
+              <span className="sb-who"><button className="tf-user" onClick={() => onLook(`@${a.username}`)} title="See its latest posts"><b>@{a.username}</b></button></span>
               <span className="sb-line">{a.why || a.niche || ''}</span>
               {a.name && <span className="sb-meta faint">{a.name}{a.perWeek ? ` · ${a.perWeek} posts a week` : ''}</span>}
             </span>
@@ -386,7 +447,7 @@ function AccountList({ list, onOpen }) {
             <span className="sb-tops">{a.top.map((p) => <button key={p.code} onClick={() => onOpen(p.code)} title={p.x || ''}><Mini p={p} /></button>)}</span>
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -413,18 +474,20 @@ function MakeMany({ p, file, clients, made, editItem, onClose }) {
   const [mode, setMode] = useState('claude');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const going = useRef(false);
   const [done, setDone] = useState(null);
   const all = pool.length && pool.every((c) => pick.has(c.slug));
   const toggle = (s) => { const n = new Set(pick); n.has(s) ? n.delete(s) : n.add(s); setPick(n); };
   useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
   const go = async () => {
+    if (busy || going.current) return; // one press, one card per client (each takes a day and a Claude run)
     if (!pick.size) return toast(`Pick at least one ${cw.one}`, 'err');
-    setBusy(true);
+    going.current = true; setBusy(true);
     try {
       const r = await api(`/api/swipe/post/${encodeURIComponent(p.code)}/make-many`, { method: 'POST', body: { clients: [...pick], kind, mode, note, title: `Like @${p.username}` } });
       setDone((r.made || []).map((m) => m.id));
       setBusy(false);
-    } catch (e) { toast(e.message, 'err'); setBusy(false); }
+    } catch (e) { toast(e.message, 'err'); going.current = false; setBusy(false); }
   };
   const t = times(p);
   return (
@@ -438,7 +501,7 @@ function MakeMany({ p, file, clients, made, editItem, onClose }) {
             <div className="faint ellip" style={{ fontSize: 13 }}>@{p.username}{t ? ` · ${t.text} their usual` : ''}{p.views ? ` · ${fmt(p.views)} views` : ''}</div>
             <div className="ellip" style={{ fontSize: 13, marginTop: 4 }}>{p.line || p.hook}</div>
           </div>
-          <button className="btn ghost icon" onClick={onClose}><Icon name="X" size={18} /></button>
+          <button className="btn ghost icon" onClick={onClose} aria-label="Close"><Icon name="X" size={18} /></button>
         </div>
         {done ? (
           <div className="sb-done">
@@ -451,7 +514,6 @@ function MakeMany({ p, file, clients, made, editItem, onClose }) {
                   <span className="grow">
                     <b>{m ? clients.by[m.client]?.name : 'Making the card'}</b>
                     <i className="faint">{m ? `${when(m.scheduled_at)}${m.scheduled_at ? ', 7 pm' : ''} · ${st.label}` : ''}</i>
-                    {m?.status === 'waiting' && made?.signedOut && <i className="faint">Claude Code isn't signed in on this Mac yet, so HQ can't start it. The hub plans waiting cards, or sign in once (Terminal: claude, then /login) and it starts by itself.</i>}
                   </span>
                   {m && <button className="btn sm" onClick={() => editItem(id)}>Open card</button>}
                 </div>
@@ -477,7 +539,7 @@ function MakeMany({ p, file, clients, made, editItem, onClose }) {
         <div className="sb-modes">
           <button className={mode === 'claude' ? 'on' : ''} onClick={() => setMode('claude')}>
             <b><Icon name="Sparkles" size={14} />Claude makes it</b>
-            <span>Goes on each {cw.one}'s next open day (nothing else moves). Claude writes the plan from their own footage or photos, then the captions.</span>
+            <span>Goes on each {cw.one}'s next open day (nothing else moves). Claude studies this post, then makes the same idea in the same style, with the captions.</span>
           </button>
           <button className={mode === 'idea' ? 'on' : ''} onClick={() => setMode('idea')}>
             <b><Icon name="Lightbulb" size={14} />Just add ideas</b>
@@ -487,7 +549,7 @@ function MakeMany({ p, file, clients, made, editItem, onClose }) {
         <input className="input" style={{ marginTop: 12 }} placeholder="Anything to change for them? (optional)" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} />
         <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end', gap: 8 }}>
           <span className="faint grow" style={{ fontSize: 12 }}>Nothing is approved, scheduled or posted.</span>
-          <button className="btn primary" disabled={busy || !pick.size} onClick={go}><Icon name={mode === 'claude' ? 'Sparkles' : 'Plus'} size={16} />{mode === 'claude' ? `Make it for ${pick.size || ''} ${pick.size === 1 ? cw.one : cw.pl}` : `Add ${pick.size || ''} idea${pick.size === 1 ? '' : 's'}`}</button>
+          <button className="btn primary" disabled={busy} {...why(!pick.size && `Pick at least one ${cw.one} first`)} onClick={go}><Icon name={mode === 'claude' ? 'Sparkles' : 'Plus'} size={16} />{mode === 'claude' ? `Make it for ${pick.size || ''} ${pick.size === 1 ? cw.one : cw.pl}` : `Add ${pick.size || ''} idea${pick.size === 1 ? '' : 's'}`}</button>
         </div>
         </>}
       </div>
@@ -528,14 +590,14 @@ function Viewer({ code, base, list, file, groupLabel = {}, onClose, onOpen, onMo
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [prev, next]);
-  const copy = async () => {
+  const breakdown = async () => {
     const r = await api(`/api/swipe/post/${encodeURIComponent(code)}`);
     const b = r.breakdown;
     const text = [`Reference: ${r.url} (@${r.username}${r.x ? `, ${r.x} its usual` : ''})`, b.hook && `Hook: ${b.hook}`,
       b.structure.length && `Structure:\n${b.structure.map((x, n) => `${n + 1}. ${x}`).join('\n')}`, b.text && `Text on screen: ${b.text}`,
       b.layout && `Layout: ${b.layout}`, b.fonts && `Fonts (closest): ${b.fonts}`, b.pacing && `Pacing: ${b.pacing}`, b.song && `Song: ${b.song}`,
       b.ask && `Ask: ${b.ask}`, b.why && `Why it works: ${b.why}`].filter(Boolean).join('\n');
-    await navigator.clipboard.writeText(text).then(() => toast('Breakdown copied')).catch(() => toast('Could not copy', 'err'));
+    return text;
   };
   const reel = p && isReel(p);
   const t = p && times(p);
@@ -560,7 +622,7 @@ function Viewer({ code, base, list, file, groupLabel = {}, onClose, onOpen, onMo
                 <div className="faint" style={{ fontSize: 13, marginTop: 2 }}>{[kindOf(p).label, p.slides > 1 ? `${p.slides} slides` : null, reel && p.duration ? dur(p.duration) : null, day(p.posted), p.account?.followers ? `${fmt(p.account.followers)} followers` : null].filter(Boolean).join(' · ')}</div>
               </div>
             )}
-            {p && <button className="btn sm ghost" onClick={copy} title="Copy the breakdown"><Icon name="Copy" size={16} />Copy</button>}
+            {p && <CopyBtn className="btn sm ghost" size={16} get={breakdown} title="Copy the breakdown">Copy</CopyBtn>}
             {p && <a className="btn sm ghost icon" href={p.url} target="_blank" rel="noreferrer" title="Open on Instagram"><Icon name="ArrowUpRight" size={16} /></a>}
             <button className="btn ghost icon" onClick={onClose} aria-label="Close"><Icon name="X" size={18} /></button>
           </div>
@@ -611,7 +673,7 @@ function Failed({ onRetry }) {
 // Reels: downloaded once to the Mac and played here, with sound (muted only if the window won't allow it yet).
 // The download request answers at once and is asked again every 1.5 s until the file is ready. If Instagram won't
 // send the file (two tries on the server), Instagram's own player takes over in the same place.
-function ReelPlayer({ p }) {
+export function ReelPlayer({ p }) {
   const [src, setSrc] = useState(null);
   const [err, setErr] = useState(null);
   const [muted, setMuted] = useState(false);
@@ -648,7 +710,7 @@ function ReelPlayer({ p }) {
 }
 
 // Carousels and photos: Instagram's own embed. The slides swipe in place and the caption sits underneath.
-function EmbedPlayer({ p, note }) {
+export function EmbedPlayer({ p, note }) {
   const [h, setH] = useState(820);
   const ref = useRef(null);
   useEffect(() => {
@@ -666,7 +728,7 @@ function EmbedPlayer({ p, note }) {
   return note ? <div className="sb-embedwrap"><div className="sb-embednote">{note}</div>{frame}</div> : frame;
 }
 
-function Caption({ p }) {
+export function Caption({ p }) {
   const [all, setAll] = useState(false);
   const long = (p.caption || '').length > 320 || (p.caption || '').split('\n').length > 6;
   return (
@@ -693,14 +755,14 @@ function MakeBar({ p, file, clients, made, editItem, onMore }) {
     setBusy(key);
     try {
       await api(`/api/swipe/post/${encodeURIComponent(p.code)}/make-many`, { method: 'POST', body: { clients: slugs, kind, mode: 'claude', note, title: `Like @${p.username}` } });
-      toast(slugs.length > 1 ? `On ${slugs.length} calendars. Claude is planning them.` : `On ${firstName(clients.by[slugs[0]]?.name)}'s calendar. Claude is planning it.`);
+      toast(slugs.length > 1 ? `On ${slugs.length} calendars. Claude is studying the post.` : `On ${firstName(clients.by[slugs[0]]?.name)}'s calendar. Claude is studying the post.`);
     } catch (e) { toast(e.message, 'err'); }
     setBusy(null);
   };
   return (
     <div className="sb-makebar">
       <div className="sb-mb-h">
-        <b>Make it for</b>
+        <b>Copy this template for</b>
         <div className="seg sm">{['reel', 'carousel', 'post'].map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}><Icon name={KINDS[k].icon} size={13} />{KINDS[k].label}</button>)}</div>
       </div>
       <div className="sb-cl">
@@ -725,7 +787,7 @@ function MakeBar({ p, file, clients, made, editItem, onMore }) {
       )}
       <input className="input" placeholder="Anything to change for them? (optional, before you tap)" value={note} onChange={(e) => setNote(e.target.value)} />
       {!pool.length && <div className="faint">{file === 'house' ? `Add your own business as a ${cw.one} folder in clients/ to make posts for it here.` : `Add a ${cw.one} in clients/ first.`}</div>}
-      <div className="sb-mb-f">Each card goes on that {cw.one}'s next open day; nothing else moves. Claude plans it from their own footage or photos. Nothing is approved, scheduled or posted. <button className="sb-link" onClick={onMore}>More choices</button></div>
+      <div className="sb-mb-f">Each card goes on that {cw.one}'s next open day; nothing else moves. Claude studies this post and makes the same idea in the same style. Nothing is approved, scheduled or posted. <button className="sb-link" onClick={onMore}>More choices</button></div>
     </div>
   );
 }

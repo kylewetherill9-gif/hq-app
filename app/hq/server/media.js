@@ -9,8 +9,8 @@ import { DATA_DIR } from './env.js';
 const run = promisify(execFile);
 const BIN = (name) => [path.join(process.env.HOME, '.local/bin', name), `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`]
   .find((p) => fs.existsSync(p)) || name;
-const FFMPEG = BIN('ffmpeg');
-const FFPROBE = BIN('ffprobe');
+export const FFMPEG = BIN('ffmpeg');
+export const FFPROBE = BIN('ffprobe');
 
 export const THUMB_DIR = path.join(DATA_DIR, 'thumbs');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
@@ -21,6 +21,33 @@ for (const d of [THUMB_DIR, UPLOAD_DIR, PREP_DIR, COVER_DIR]) fs.mkdirSync(d, { 
 export const IMAGE_EXT = /\.(jpe?g|png|heic|webp|tiff?)$/i;
 export const VIDEO_EXT = /\.(mp4|mov|m4v)$/i;
 export const isMedia = (f) => IMAGE_EXT.test(f) || VIDEO_EXT.test(f);
+
+// A picture is made next to its place and moved in when it is whole, so a stopped ffmpeg or a full disk can't leave half
+// a picture that HQ then keeps showing.
+async function whole(out, make) {
+  const tmp = path.join(path.dirname(out), `.${process.pid}-${crypto.randomBytes(4).toString('hex')}-${path.basename(out)}`);
+  try {
+    await make(tmp);
+    if (!fs.existsSync(tmp) || !fs.statSync(tmp).size) throw new Error('HQ couldn’t make that picture'); // sips says all is well on an empty file
+    fs.renameSync(tmp, out);
+  } finally { fs.rmSync(tmp, { force: true }); }
+}
+// iPhones film in HDR unless told not to. Squeezed into a normal video as it is, HDR looks gray and flat, so it is mapped
+// to normal color first. `transfer` is ffprobe's color_transfer; '' for footage that is normal already.
+export const isHdr = (transfer) => /^(arib-std-b67|smpte2084)$/.test(transfer || '');
+export const toSdr = (transfer) => (isHdr(transfer)
+  ? `zscale=tin=${transfer}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:param=0.6:peak=5:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p` : '');
+const transfers = new Map();
+async function transferOf(file) {
+  const st = fs.statSync(file), k = `${file}|${st.size}|${st.mtimeMs}`;
+  if (!transfers.has(k)) transfers.set(k, run(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_transfer', '-of', 'csv=p=0', file], { timeout: 20e3 }).then(({ stdout }) => stdout.trim().replace(/,.*$/s, ''), () => ''));
+  return transfers.get(k);
+}
+// One frame of a video as a picture, `scale` in ffmpeg's words ('' for full size).
+export async function still(file, sec, out, { scale = '', q = 2, timeout } = {}) {
+  const vf = [scale, toSdr(await transferOf(file))].filter(Boolean).join(',');
+  await whole(out, (tmp) => run(FFMPEG, ['-y', '-v', 'error', '-ss', String(Math.max(0, sec)), '-i', file, '-frames:v', '1', ...(vf ? ['-vf', vf] : []), '-q:v', String(q), tmp], { timeout }));
+}
 
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
@@ -62,6 +89,7 @@ export async function probe(file, { force = false } = {}) {
       m.duration = +j.format.duration;
       m.vcodec = v?.codec_name;
       m.acodec = a?.codec_name || null;
+      if (isHdr(v?.color_transfer)) m.hdr = true;
     }
   } catch (e) {
     m.error = 'Could not read file';
@@ -77,10 +105,9 @@ export async function thumbnail(file, m = {}) {
   try {
     if (VIDEO_EXT.test(file)) {
       // The card's picture is the reel's opening frame, the very first frame, unless the owner picks one (1 s can land on the second shot of a fast cut).
-      const at = 0;
-      await run(FFMPEG, ['-y', '-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', 'scale=540:-2', '-q:v', '4', out]);
+      await still(file, 0, out, { scale: 'scale=540:-2', q: 4 });
     } else {
-      await run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '78', '-Z', '720', file, '--out', out]);
+      await whole(out, (tmp) => run('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '78', '-Z', '720', file, '--out', tmp]));
     }
     return name;
   } catch {
@@ -121,7 +148,7 @@ export async function prepare(media, workId) {
         // 20 Mbps unless the video is so long that 20 Mbps would pass Instagram's size limit.
         const vk = Math.min(20000, Math.floor((280 * 8 * 1024) / dur) - 200);
         await run(FFMPEG, ['-y', '-v', 'error', '-i', m.path, '-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-pix_fmt', 'yuv420p',
-          '-vf', "scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))':flags=lanczos",
+          '-vf', ["scale='if(gt(iw,ih),min(1920,iw),-2)':'if(gt(iw,ih),-2,min(1920,ih))':flags=lanczos", toSdr(await transferOf(m.path))].filter(Boolean).join(','),
           '-crf', '16', '-maxrate', `${vk}k`, '-bufsize', `${vk * 2}k`,
           '-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-movflags', '+faststart', dst], { maxBuffer: 1 << 24 });
       }
@@ -146,7 +173,7 @@ export async function frameThumb(file, at = 0.4) {
   try {
     let d = 30;
     try { const { stdout } = await run(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]); d = +stdout || 30; } catch {}
-    await run(FFMPEG, ['-y', '-v', 'error', '-ss', String(Math.max(0.5, d * at)), '-i', file, '-frames:v', '1', '-vf', 'scale=720:-2', '-q:v', '3', out]);
+    await still(file, Math.max(0.5, d * at), out, { scale: 'scale=720:-2', q: 3 });
     return name;
   } catch { return null; }
 }
@@ -155,10 +182,10 @@ export async function frameThumb(file, at = 0.4) {
 // One frame of the video at `sec`: full size in COVER_DIR (what gets posted) and a small copy in THUMB_DIR (what HQ shows).
 export async function grabFrame(file, sec, base) {
   const full = path.join(COVER_DIR, `${base}.jpg`);
-  if (!fs.existsSync(full)) await run(FFMPEG, ['-y', '-v', 'error', '-ss', String(Math.max(0, sec)), '-i', file, '-frames:v', '1', '-q:v', '2', full]);
+  if (!fs.existsSync(full)) await still(file, sec, full);
   const thumb = `cover-${base}.jpg`;
   const small = path.join(THUMB_DIR, thumb);
-  if (!fs.existsSync(small)) await run(FFMPEG, ['-y', '-v', 'error', '-i', full, '-vf', 'scale=540:-2', '-q:v', '4', small]);
+  if (!fs.existsSync(small)) await whole(small, (tmp) => run(FFMPEG, ['-y', '-v', 'error', '-i', full, '-vf', 'scale=540:-2', '-q:v', '4', tmp]));
   return { full, thumb };
 }
 
@@ -173,6 +200,20 @@ export async function suggestedFrames(file, duration, n = 8) {
     out.push({ sec, ...(await grabFrame(file, sec, `${key}-s${i}`)) });
   }
   return out.map(({ sec, thumb }) => ({ sec, thumb }));
+}
+
+// Small pictures along the whole clip, for the strip in Trim (components/VideoEditor.jsx). Made once per clip, four at a time.
+const strips = new Map();
+export function stripFrames(file, duration, n = 24) {
+  const key = hash(file + fs.statSync(file).mtimeMs), d = duration || 30;
+  if (!strips.has(key)) {
+    const count = Math.max(4, Math.min(n, Math.ceil(d * 2))); // a short clip needs fewer
+    const list = Array.from({ length: count }, (_, i) => ({ sec: +((d * (i + 0.5)) / count).toFixed(2), thumb: `strip-${key}-${i}.jpg` }));
+    const todo = list.filter((f) => !fs.existsSync(path.join(THUMB_DIR, f.thumb)));
+    const work = async () => { for (let f = todo.shift(); f; f = todo.shift()) await still(file, f.sec, path.join(THUMB_DIR, f.thumb), { scale: 'scale=-2:112', q: 5, timeout: 30e3 }); };
+    strips.set(key, Promise.all([work(), work(), work(), work()]).then(() => list).finally(() => strips.delete(key)));
+  }
+  return strips.get(key);
 }
 
 // An uploaded cover image: any image type in, a JPEG out (sips handles HEIC and PNG).

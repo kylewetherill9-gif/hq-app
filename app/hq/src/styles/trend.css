@@ -1,0 +1,89 @@
+/* A copied template in the post editor (TemplateStudy.jsx), and Trending's saved keywords and account lookup (TrendFind.jsx). */
+.ts { display: flex; flex-direction: column; gap: 12px; padding: 12px; border-radius: var(--r-md); border: 1px solid var(--line); }
+.ts p { margin: 0; text-wrap: pretty; }
+.ts-h { display: flex; align-items: center; gap: 12px; }
+.ts-ref { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: var(--text-2); }
+.ts-ref img { width: 40px; aspect-ratio: 4/5; object-fit: cover; border-radius: var(--r-xs); flex: none; }
+.ts-ref span { min-width: 0; }
+.ts-ref b { display: block; font-size: 12px; font-weight: 400; color: var(--text-3); }
+.ts-ref i { display: block; font-style: normal; font-size: 14px; font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ts-ref:hover i { text-decoration: underline; text-underline-offset: 3px; }
+.ts-run { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: 13px; color: var(--text); }
+.ts-run span { display: flex; align-items: center; gap: 8px; }
+.ts-run em { font-style: normal; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.ts-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.ts-bar i { display: block; height: 100%; background: var(--accent); transition: width .36s cubic-bezier(.22, 1, .36, 1); }
+.ts-err { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 20px; color: var(--bad); }
+.ts-err svg { flex: none; margin-top: 3px; }
+.ts-idea { font-size: 14px; line-height: 21px; color: var(--text); }
+.ts-same { font-size: 13px; line-height: 20px; color: var(--text-2); }
+.ts-same b { display: block; font-weight: 500; color: var(--text); }
+.ts-more { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
+.ts-full { display: flex; flex-direction: column; gap: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ts-pics { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.ts-pics img { height: 200px; width: auto; border-radius: var(--r-xs); flex: none; }
+.ts-words, .ts-look { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ts-words div, .ts-look div { display: grid; grid-template-columns: 88px 1fr; gap: 12px; font-size: 13px; line-height: 20px; }
+.ts-words dt, .ts-look dt { color: var(--text-3); }
+.ts-words dd, .ts-look dd { margin: 0; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ts-look dd { color: var(--text-2); }
+.ts-cols { display: flex; gap: 4px; align-items: center; }
+.ts-cols i { width: 20px; height: 20px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14); }
+.ts-note { font-size: 12px; line-height: 18px; color: var(--text-3); }
+@media (max-width: 720px) {
+  .ts-words div, .ts-look div { grid-template-columns: 1fr; gap: 0; }
+  .ts-run { grid-template-columns: 1fr; }
+}
+
+/* Saved keywords, under the search */
+.tf-keys { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 32px; margin-bottom: 12px; }
+.tf-key { display: inline-flex; align-items: center; height: 32px; border-radius: var(--r-sm); background: var(--raised); color: var(--text-2); font-size: 13px; }
+.tf-key > button:first-child { height: 100%; padding: 0 4px 0 12px; display: inline-flex; align-items: center; gap: 8px; color: inherit; font-size: 13px; white-space: nowrap; }
+.tf-key i { font-style: normal; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.tf-key .tf-x { width: 28px; height: 100%; display: grid; place-items: center; color: var(--text-3); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.tf-key:hover { background: var(--hover); color: var(--text); }
+.tf-key .tf-x:hover { color: var(--text); }
+.tf-key.on { background: color-mix(in srgb, var(--accent) 24%, var(--raised)); color: var(--text); }
+.tf-hint { font-size: 13px; color: var(--text-3); }
+.tf-where button { display: inline-flex; align-items: center; gap: 6px; }
+
+/* What Instagram answered */
+.tf-asked { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; font-size: 13px; color: var(--text-3); }
+.tf-asked > span:first-child { flex: 1; min-width: 0; color: var(--text-2); }
+.tf-bar { display: flex; align-items: center; gap: 16px; margin: 24px 0 16px; }
+.tf-bar .tf-asked { flex: 1; margin: 0; }
+.tf-face { flex: none; display: grid; place-items: center; border-radius: 50%; overflow: hidden; background: var(--raised); color: var(--text-2); font-size: 16px; font-weight: 500; }
+.tf-face img { width: 100%; height: 100%; object-fit: cover; }
+.tf-people { display: flex; flex-direction: column; padding: 4px; }
+.tf-person { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 56px; border-radius: var(--r); text-align: left; color: var(--text-3); }
+.tf-person:hover:not(:disabled) { background: var(--hover); }
+.tf-person:disabled { opacity: .5; }
+.tf-who { flex: 1; min-width: 0; }
+.tf-who b, .tf-who i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tf-who b { font-size: 14px; font-weight: 500; color: var(--text); }
+.tf-who i { font-style: normal; font-size: 13px; color: var(--text-3); }
+.tf-who h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 500; }
+.tf-who p { margin: 0; font-size: 14px; color: var(--text-3); }
+.tf-n { text-align: right; font-variant-numeric: tabular-nums; }
+.tf-n b { display: block; font-size: 14px; font-weight: 500; color: var(--text); }
+.tf-n i { font-style: normal; font-size: 12px; }
+.tf-acct { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+.tf-acct-h { display: flex; align-items: center; gap: 16px; }
+.tf-bio { margin: 0; max-width: 68ch; font-size: 14px; line-height: 21px; color: var(--text-2); white-space: pre-line; }
+.tf-groups { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.tf-groups span { font-size: 13px; color: var(--text-3); }
+.tf-user { color: var(--text); text-align: left; }
+.tf-user:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tf-copy { width: 100%; justify-content: center; height: 40px; }
+@media (max-width: 720px) {
+  .tf-keys { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+  .tf-keys::-webkit-scrollbar { display: none; }
+  .tf-key, .tf-keys .btn { flex: none; height: 36px; }
+  .tf-hint { white-space: normal; }
+  .tf-acct-h { flex-wrap: wrap; gap: 12px; }
+  .tf-acct-h .tf-who { flex: 1 0 calc(100% - 80px); }
+  .tf-bar .seg { align-self: flex-start; }
+  .tf-groups { justify-content: flex-start; }
+  .tf-bar { flex-direction: column; align-items: stretch; gap: 12px; }
+  .tf-asked { flex-wrap: wrap; gap: 4px 12px; }
+}

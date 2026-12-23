@@ -26,6 +26,9 @@ if [ ! -f dist/index.html ] || [ -n "$(find src index.html vite.config.js public
   npx vite build --logLevel error || { echo "✗ UI build failed: HQ keeps the last good build"; exit 1; }
 fi
 
+# The server runs straight from server/, so its code is checked first: a mistake there leaves HQ running as it was.
+"$NODE" scripts/check.mjs || { echo "✗ Not restarted: HQ keeps running the last good version"; exit 1; }
+
 WAS_OPEN=""; pgrep -f "$BIN" >/dev/null && WAS_OPEN=1
 if [ -n "$WAS_OPEN" ]; then
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1

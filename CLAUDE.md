@@ -23,7 +23,7 @@
 8. **Talk simply.** Short sentences, one step at a time, the way SETUP.md says.
 
 ## Screens
-On by default: **Home**, **Scripts** (talking-video scripts), **Inbox** (Instagram DMs and comments), **Swipe file**, plus one tab per client or brand. Others can be switched on in `hq.config.json` → `features`: `pipeline`, `planner`, `insights`, `photos`, `reelMaker`, `videoLab`, `edits`. Then `hq restart`.
+On by default: **Home**, **Scripts** (talking-video scripts), **Inbox** (Instagram DMs and comments), **Trending** (`#/swipe`: the best posts in their niche), **Pipeline**, **Planner**, **Insights**, plus one tab per client or brand. Others can be switched on in `hq.config.json` → `features`: `photos`, `reelMaker`, `videoLab`, `edits`. Then `hq restart`.
 
-## The swipe file
+## Trending (the swipe file)
 `scripts/swipe/daily.sh` runs every night (`scripts/swipe/install-nightly.sh`). It reads the accounts in `swipe/watchlist.md` through Treg and scores each post against that account's usual numbers. When you plan new posts, start from what's rising there: open HQ → Swipe file, or read `swipe/` and `app/hq/data/swipe.db`.

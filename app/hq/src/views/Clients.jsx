@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
-import { Icon, Thumb, Empty, ProgressLine, useToast } from '../components/ui.jsx';
+import { Icon, Thumb, Empty, Loading, ProgressLine, useToast, useDialog, why } from '../components/ui.jsx';
 import { KINDS, STAGES } from '../lib/meta.js';
 import { PLATFORM } from '../lib/platforms.js';
-import { api, useLive, fmt, ago, thumbSrc, coverOf, isPlanned, niceTitle } from '../lib/api.js';
+import { api, useLive, useNarrow, fmt, ago, thumbSrc, coverOf, isPlanned, niceTitle } from '../lib/api.js';
 import { WeekView, BrandTab, OnboardingTab, MusicTab } from './Workspace.jsx';
 import Pipeline from './Pipeline.jsx';
-import { appName, houseName, houseShort, cfg } from '../lib/config.js';
+import { PERSONAL } from '../components/SpaceSwitch.jsx';
+import { appName, houseName, houseShort, cfg, clientsLabel } from '../lib/config.js';
+import { hasFiles } from '../lib/upload.js';
 
 const initials = (n = '') => n.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 export const ClientAv = ({ c, size = 40 }) => (
@@ -17,18 +19,19 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 
 // ---------- all clients ----------
 export function ClientsGrid() {
-  const { data: clients } = useLive('/api/clients');
+  const { data: clients, error: clientsErr, reload: reloadClients } = useLive('/api/clients');
   // Current clients first; prospects on their own tab.
   const [tab, setTab] = useState(() => (location.hash.includes('prospects') ? 'prospects' : 'clients'));
   const all = clients || [];
   const prospects = all.filter((c) => c.status === 'prospect');
   const current = all.filter((c) => c.status !== 'prospect');
   const shown = tab === 'prospects' ? prospects : current;
+  if (!clients) return <div className="page"><Loading error={clientsErr} retry={reloadClients} /></div>;
   return (
     <div className="page">
-      <div className="ph"><div><div className="eyebrow">{shown.length} {tab === 'prospects' ? (shown.length === 1 ? 'prospect' : 'prospects') : 'accounts'}</div><h1>{tab === 'prospects' ? 'Prospects' : 'Clients'}</h1></div>
+      <div className="ph"><div><div className="eyebrow">{shown.length} {tab === 'prospects' ? (shown.length === 1 ? 'prospect' : 'prospects') : 'accounts'}</div><h1>{tab === 'prospects' ? 'Prospects' : clientsLabel()}</h1></div>
         <div className="seg" role="tablist">
-          <button role="tab" aria-selected={tab === 'clients'} className={tab === 'clients' ? 'on' : ''} onClick={() => setTab('clients')}>Clients<span className="mono faint">{current.length}</span></button>
+          <button role="tab" aria-selected={tab === 'clients'} className={tab === 'clients' ? 'on' : ''} onClick={() => setTab('clients')}>{clientsLabel()}<span className="mono faint">{current.length}</span></button>
           <button role="tab" aria-selected={tab === 'prospects'} className={tab === 'prospects' ? 'on' : ''} onClick={() => setTab('prospects')}>Prospects<span className="mono faint">{prospects.length}</span></button>
         </div>
       </div>
@@ -66,13 +69,16 @@ export function ClientsGrid() {
 }
 
 // ---------- one client ----------
+// Your own brands have no contract to sign: the client checklist stays off their page.
+const ownSpace = (c) => c.house || c.slug === PERSONAL;
 const TABS = [['calendar', 'Calendar'], ['week', 'Week'], ['board', 'Board'], ['brand', 'Brand and rules'], ['onboarding', 'Onboarding'], ['leads', 'Leads'], ['music', 'Music']];
 
 export function ClientPage({ slug, openItem, onNew }) {
+  const narrow = useNarrow();
   const [tab, setTab] = useState(() => { try { return sessionStorage.getItem(`hq-tab-${slug}`)?.replace(/^styles$/, 'calendar') || 'calendar'; } catch { return 'calendar'; } });
   const pickTab = (t) => { setTab(t); try { sessionStorage.setItem(`hq-tab-${slug}`, t); } catch {} };
   const [month, setMonth] = useState(() => ymd(new Date()).slice(0, 7));
-  const { data, reload } = useLive(`/api/clients/${slug}?month=${month}`);
+  const { data, error, reload } = useLive(`/api/clients/${slug}?month=${month}`);
   const { data: ig } = useLive(`/api/clients/${slug}/stats`);
   const [span, setSpan] = useState(() => { try { return localStorage.getItem('hq-span') || 'next'; } catch { return 'next'; } });
   const pickSpan = (v) => { setSpan(v); setShift(0); try { localStorage.setItem('hq-span', v); } catch {} };
@@ -86,7 +92,7 @@ export function ClientPage({ slug, openItem, onNew }) {
   const toast = useToast();
   const prevFilled = useRef(null);
 
-  if (!data) return <div className="page"><Empty icon="Loader" title="Loading" /></div>;
+  if (!data) return <div className="page"><Loading error={error} retry={reload} /></div>;
   const { client: c, summary: s, items } = data;
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
@@ -96,9 +102,9 @@ export function ClientPage({ slug, openItem, onNew }) {
   const dates = items.map((i) => Date.parse(i.scheduled_at || i.published_at)).filter(Boolean);
   const nextPost = Math.min(...dates.filter((t) => t >= monday.getTime()));
   if (Number.isFinite(nextPost) && nextPost - monday.getTime() >= 7 * 864e5) { const n = new Date(nextPost); n.setHours(0, 0, 0, 0); n.setDate(n.getDate() - ((n.getDay() + 6) % 7)); monday.setTime(n.getTime()); }
-  // Keep last week in view on every client's calendar.
+  // Keep last week in view when something was planned or posted in it.
   // On a Monday the week that just ended used to roll off the calendar at midnight.
-  monday.setDate(monday.getDate() - 7);
+  if (dates.some((t) => t < monday.getTime() && t >= monday.getTime() - 7 * 864e5)) monday.setDate(monday.getDate() - 7);
   monday.setDate(monday.getDate() + shift * 7);
   const offset = rolling ? 0 : (first.getDay() + 6) % 7; // Monday first
   const days = rolling ? Array.from({ length: 35 }, (_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return d; })
@@ -174,19 +180,23 @@ export function ClientPage({ slug, openItem, onNew }) {
       <div className="ph">
         <ClientAv c={c} size={58} />
         <div style={{ minWidth: 0 }}>
-          <div className="eyebrow">{c.brokerage || (c.house ? 'Your own account' : 'Client')}</div>
+          <div className="eyebrow">{c.brokerage && c.brokerage !== c.name ? c.brokerage : c.house ? 'Business' : c.slug === PERSONAL ? 'Personal' : 'Client'}</div>
           <h1 className="ellip">{c.name}</h1>
         </div>
         <div className="acts">
           {c.platforms.map((p) => <span key={p} className="pchip lg" style={{ '--c': PLATFORM[p].color }} title={PLATFORM[p].label}><Icon name={PLATFORM[p].icon} size={15} /></span>)}
           <button className="btn icon" title="Check Drive for new posts" onClick={scan}><Icon name="FolderSync" size={16} className={scanning ? 'spin' : ''} /></button>
-          {c.instagram && <a className="btn" href={`https://instagram.com/${c.instagram}`} target="_blank" rel="noreferrer"><Icon name="Instagram" size={16} />@{c.instagram}</a>}
+          {ownSpace(c) && (c.links || []).map((l) => <a key={l.url} className="btn icon" href={l.url} target="_blank" rel="noreferrer" title={`Open ${l.label}`} aria-label={`Open ${l.label}`}><Icon name={linkIcon(l.label)} size={16} /></a>)}
+          {c.instagram && <a className="btn sp-ig" href={`https://instagram.com/${c.instagram}`} target="_blank" rel="noreferrer" aria-label={`Open @${c.instagram} on Instagram`}><Icon name="Instagram" size={16} /><span>@{c.instagram}</span></a>}
           <a className="btn primary" href={`#/present/${slug}`}><Icon name="Play" size={16} fill="currentColor" />Present</a>
         </div>
       </div>
-      {(c.links?.length > 0 || !c.house) && <SiteBar c={c} />}
-      <nav className="wtabs">
-        {TABS.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => pickTab(k)}>{l}{k === 'onboarding' && !c.house ? <span className="mono faint">{data.onboarding.filter((o) => o.done).length}/{data.onboarding.length}</span> : null}</button>)}
+      {!ownSpace(c) && <SiteBar c={c} />}
+      <nav className="wtabs" ref={(el) => { // wider than the phone: keep the open one in view
+        const on = el?.querySelector('.on');
+        if (on && el.scrollWidth > el.clientWidth) { const l = on.offsetLeft - el.offsetLeft; if (l < el.scrollLeft || l + on.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollTo({ left: l - (el.clientWidth - on.offsetWidth) / 2 }); }
+      }}>
+        {TABS.filter(([k]) => k !== 'onboarding' || !ownSpace(c) || data.onboarding.some((o) => o.done)).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => pickTab(k)}>{l}{k === 'onboarding' && !c.house ? <span className="mono faint">{data.onboarding.filter((o) => o.done).length}/{data.onboarding.length}</span> : null}</button>)}
       </nav>
       {tab === 'week' && <WeekView items={items} client={c} openItem={openItem} />}
       {tab === 'board' && <Pipeline openItem={openItem} onNew={onNew} lockClient={slug} />}
@@ -199,9 +209,9 @@ export function ClientPage({ slug, openItem, onNew }) {
       <div className="cpage">
         <div className="card pad">
           <div className="card-h">
-            <button className="btn icon sm" onClick={() => step(-1)}><Icon name="ChevronLeft" size={16} /></button>
+            <button className="btn icon sm" onClick={() => step(-1)} aria-label="Earlier"><Icon name="ChevronLeft" size={16} /></button>
             <b style={{ fontSize: 18, letterSpacing: '-.01em', minWidth: 170, textAlign: 'center' }}>{spanLabel}</b>
-            <button className="btn icon sm" onClick={() => step(1)}><Icon name="ChevronRight" size={16} /></button>
+            <button className="btn icon sm" onClick={() => step(1)} aria-label="Later"><Icon name="ChevronRight" size={16} /></button>
             <span className="grow" />
             <div className="seg"><button className={rolling ? 'on' : ''} onClick={() => pickSpan('next')}>30 days</button><button className={rolling ? '' : 'on'} onClick={() => pickSpan('month')}>Month</button></div>
           </div>
@@ -210,7 +220,7 @@ export function ClientPage({ slug, openItem, onNew }) {
             {Array.from({ length: offset }, (_, i) => <div key={'s' + i} />)}
             {days.map((d) => {
               const k = ymd(d);
-              // Two posts on one day (e.g. a reel and a carousel): both show, side by side, in time order, and each half opens its own post.
+              // Two posts on one day (e.g. a reel and a carousel): both show, in time order, one above the other (side by side on the phone), and each half opens its own post.
               const list = (byDay[k] || []).slice().sort((a, b) => Date.parse(a.scheduled_at || a.published_at) - Date.parse(b.scheduled_at || b.published_at));
               const main = list.find((i) => i.stage === 'review') || list[0];
               const pair = list.length > 1 ? list.slice(0, 2) : null;
@@ -221,17 +231,20 @@ export function ClientPage({ slug, openItem, onNew }) {
               return (
                 <div key={k} className={`mday ${k === today ? 'today' : ''} ${past ? 'past' : ''} ${main ? `has s-${main.stage}` : ''} ${main && isPlanned(main) ? 'planned' : ''} ${over === k ? 'drop' : ''} ${pop?.key === k ? 'pop' : ''}`}
                   draggable={!!main && main.stage !== 'published'} onDragStart={() => main && setDrag(main.id)} onDragEnd={() => setDrag(null)}
-                  onDragOver={(e) => { e.preventDefault(); setOver(k); }} onDragLeave={() => setOver((o) => (o === k ? null : o))} onDrop={() => place(d)}
+                  data-day={k}
+                  onDragOver={(e) => { if (hasFiles(e)) return; e.preventDefault(); setOver(k); }} onDragLeave={() => setOver((o) => (o === k ? null : o))} onDrop={(e) => !hasFiles(e) && place(d)}
                   onClick={() => main && openItem(main.id)}>
                   {main ? (
                     <>
                       {pair ? (
                         <span className="split">
                           {pair.map((it) => (
-                            <span key={it.id} className="half" title={niceTitle(it)} draggable={it.stage !== 'published'}
+                            <span key={it.id} className={`half k-${it.kind}`} title={niceTitle(it)} draggable={it.stage !== 'published'}
                               onDragStart={(e) => { e.stopPropagation(); setDrag(it.id); }} onClick={(e) => { e.stopPropagation(); openItem(it.id); }}>
                               {coverOf(it) ? <img src={thumbSrc(coverOf(it))} alt="" draggable={false} /> : <span className="ph-title">{niceTitle(it)}</span>}
                               <span className="k"><Icon name={KINDS[it.kind]?.icon} size={12} /></span>
+                              <DayStage stage={it.stage} />
+                              <ProgressLine stage={it.stage} />
                             </span>
                           ))}
                         </span>
@@ -244,19 +257,22 @@ export function ClientPage({ slug, openItem, onNew }) {
                       {isPlanned(main) && <span className="ptag">Planned</span>}
                       {!pair && !xthumb && <span className="k"><Icon name={KINDS[main.kind]?.icon} size={12} /></span>}
                       {list.length > 2 && <span className="more-n">+{list.length - 2}</span>}
-                      <span className="st">{main.stage === 'published' ? <Icon name="Check" size={11} /> : main.stage === 'review' ? <Icon name="Eye" size={11} /> : main.stage === 'approved' ? <Icon name="CircleCheck" size={11} /> : <Icon name={STAGES[main.stage]?.icon} size={11} />}</span>
-                      {ig?.byItem?.[main.id] ? <PostNums p={ig.byItem[main.id]} /> : <span className="pdots" title="Captions written per platform">{c.platforms.map((p) => <i key={p} className={(main.captions?.[p] || (p === 'instagram' && main.caption)) ? 'on' : ''} />)}</span>}
-                      <ProgressLine stage={main.stage} />
+                      {!pair && <DayStage stage={main.stage} />}
+                      {ig?.byItem?.[main.id] ? <PostNums p={ig.byItem[main.id]} /> : !pair && <span className="pdots" title="Captions written per platform">{c.platforms.map((p) => <i key={p} className={(main.captions?.[p] || (p === 'instagram' && main.caption)) ? 'on' : ''} />)}</span>}
+                      {!pair && <ProgressLine stage={main.stage} />}
                     </>
                   ) : <span className="plus"><Icon name={past ? 'Minus' : 'Plus'} size={16} /></span>}
-                  <span className="dn">{rolling && (d.getDate() === 1 || k === ymd(days[0])) ? short(d) : d.getDate()}</span>
+                  <span className="dn">{rolling && (d.getDate() === 1 || k === ymd(days[0])) ? <><span className="dm">{d.toLocaleDateString('en-US', { month: 'short' })} </span>{d.getDate()}</> : d.getDate()}</span>
                   {pop?.key === k && <span className="xp">{pop.label}</span>}
                 </div>
               );
             })}
           </div>
           <div className="legend">
-            {['review', 'approved', 'published'].map((st) => <span key={st}><i style={{ background: st === 'review' ? 'var(--accent)' : st === 'published' ? 'var(--good)' : 'var(--text-3)' }} />{STAGES[st].label}</span>)}
+            <span><i className="part" />How close to live</span>
+            <span><i style={{ background: 'var(--good)' }} />Live</span>
+            {['review', 'approved'].map((st) => <span key={st} className="lg-mac"><DayStage stage={st} />{STAGES[st].label}</span>)}
+            <span className="lg-mac"><span className="lg-dots"><i /><i /><i /></span>Captions written, one per platform</span>
             <span><i className="dash" />Empty day</span>
           </div>
         </div>
@@ -264,7 +280,7 @@ export function ClientPage({ slug, openItem, onNew }) {
         <div className="cunder">
           <div className={`card pad ${benchOver ? 'bench-drop' : ''}`} onDragOver={(e) => { if (items.find((i) => i.id === drag)?.scheduled_at) { e.preventDefault(); setBenchOver(true); } }}
             onDragLeave={() => setBenchOver(false)} onDrop={toBench}>
-            <div className="card-h"><span className="eyebrow">Bench · ready, no day yet</span><span className="badge">{bank.length}</span></div>
+            <div className="card-h"><span className="eyebrow">Bench · no day yet</span><span className="badge">{bank.length}</span></div>
             {bank.length ? (
               <div className="bank">
                 {bank.map((i) => {
@@ -281,14 +297,14 @@ export function ClientPage({ slug, openItem, onNew }) {
                   );
                 })}
               </div>
-            ) : <div className="faint" style={{ fontSize: 13 }}>Every night's extra pieces wait here. Drag one onto a day to swap it in; drag a day's post here to take it off.</div>}
+            ) : <div className="faint" style={{ fontSize: 13 }}>Every night's extra pieces wait here. {narrow ? 'Open one to give it a day.' : "Drag one onto a day to swap it in; drag a day's post here to take it off."}</div>}
           </div>
           <Leads slug={slug} summary={s} />
           {!c.house && <ConnectClient c={c} />}
         </div>
       </div>
       <div className="today" style={{ marginTop: 16 }}>
-        <Stat label="Followers" value={fmt(s.followers)} sub={s.newFollowers != null ? `${s.newFollowers >= 0 ? '+' : ''}${fmt(s.newFollowers)} vs 30 days ago` : c.connected ? 'tracking from today' : 'connect Instagram to track'} />
+        <Stat label="Followers" value={fmt(s.followers)} sub={s.newFollowers != null ? (s.newFollowers ? `${s.newFollowers > 0 ? '+' : ''}${fmt(s.newFollowers)} in ${s.followersOver} day${s.followersOver === 1 ? '' : 's'}` : `same as ${s.followersOver} day${s.followersOver === 1 ? '' : 's'} ago`) : c.connected ? 'tracking from today' : 'connect Instagram to track'} />
         <Stat label="DM leads · 30 days" value={s.leads30} sub="people who reached out" />
         <Stat label="High intent · 30 days" value={s.hot30} sub={`${s.booked30} booked a call or meeting`} />
         <div className="card kpi span-3" style={{ paddingBottom: 18 }}>
@@ -307,10 +323,13 @@ export function ClientPage({ slug, openItem, onNew }) {
 // Quick links from profile.md (## Quick links) and the twice-a-day website check: are we up to date with the client's site?
 const linkIcon = (l) => /dropbox|drive|footage|folder/i.test(l) ? 'FolderOpen' : /listing|shop|store|menu|book/i.test(l) ? 'House' : 'Globe';
 const whenLabel = (iso) => {
-  const d = new Date(iso), t = d.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }).replace(/\./g, '');
+  const d = new Date(iso), t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\./g, '');
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
   return days === 0 ? `today ${t}` : days === 1 ? `yesterday ${t}` : d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
 };
+const DAY_ICON = { published: 'Check', review: 'Eye', approved: 'CircleCheck' };
+const DayStage = ({ stage }) => <span className={`st ${stage}`}><Icon name={DAY_ICON[stage] || STAGES[stage]?.icon} size={11} /></span>;
+
 function SiteBar({ c }) {
   const s = c.sitecheck;
   const toast = useToast();
@@ -326,12 +345,12 @@ function SiteBar({ c }) {
   return (
     <div className="sitebar">
       {(c.links || []).map((l) => <a key={l.url} className="btn sm" href={l.url} target="_blank" rel="noreferrer"><Icon name={linkIcon(l.label)} size={14} />{l.label}</a>)}
-      {!c.house && <span className={`siteok ${!s ? '' : s.issues.length ? 'warn' : stale ? '' : 'ok'}`}>
+      {!c.house && (s || cfg().siteCheck) && <span className={`siteok ${!s ? '' : s.issues.length ? 'warn' : stale ? '' : 'ok'}`}>
         {!s ? <><Icon name="Globe" size={14} />Website not checked yet</>
           : s.issues.length ? <><Icon name="TriangleAlert" size={14} />{s.issues[0]}{s.issues.length > 1 ? ` · ${s.issues.length - 1} more` : ''}</>
           : <><Icon name={stale ? 'Globe' : 'CircleCheck'} size={14} />Up to date with {where}<span className="mono">checked {whenLabel(s.at)}</span></>}
       </span>}
-      {!c.house && <button className="btn sm" onClick={recheck} disabled={busy} title="Check their website again now"><Icon name="RefreshCw" size={14} className={busy ? 'spin' : ''} />{busy ? 'Checking…' : 'Check now'}</button>}
+      {!c.house && cfg().siteCheck && <button className="btn sm" onClick={recheck} disabled={busy} title="Check their website again now"><Icon name="RefreshCw" size={14} className={busy ? 'spin' : ''} />{busy ? 'Checking…' : 'Check now'}</button>}
     </div>
   );
 }
@@ -357,13 +376,13 @@ function IgNumbers({ ig }) {
     <div className="card pad ign" style={{ marginTop: 16 }}>
       <div className="card-h">
         <span className="eyebrow">Views · last {ig.days} days</span>
-        <span className="faint mono" style={{ fontSize: 11 }}>@{ig.handle}{ig.pulled ? ` · pulled ${ago(ig.pulled)}` : ''}</span>
+        <span className="faint mono" style={{ fontSize: 11 }}>@{ig.handle}{ig.pulled ? ` · ${/^\d/.test(ago(ig.pulled)) ? `${ago(ig.pulled)} ago` : ago(ig.pulled)}` : ''}</span>
       </div>
       <div className="ign-goal">
         <span className="big">{kfmt(ig.views90)}</span><span className="faint"> of {kfmt(ig.goal)}</span>
-        <span className={`delta ${pace >= 1 ? 'up' : ''}`} style={{ marginLeft: 10 }}>on pace for {kfmt(ig.pace90)}</span>
+        <span className={`delta ${pace >= 1 ? 'up' : ''}`} style={{ marginLeft: 10 }}>last 30 days {kfmt(ig.views30)}</span>
       </div>
-      <div className="ign-bar" title={`Bar: views so far. Line: the last 30 days × 3 (${fmt(ig.pace90)})`}>
+      <div className="ign-bar" title={`Bar: views in the last ${ig.days} days. Line: where the last 30 days would take you over ${ig.days} (${fmt(ig.pace90)})`}>
         <i style={{ width: `${ig.pct * 100}%` }} /><b style={{ left: `${pace * 100}%` }} />
       </div>
       <div className="ign-grid">
@@ -374,19 +393,19 @@ function IgNumbers({ ig }) {
           ))}
         </div>
         <div>
-          <div className="eyebrow">Formats (median vs their usual)</div>
+          <div className="eyebrow">Formats, against the usual</div>
           {fm.length ? fm.slice(0, 5).map((f) => (
-            <div key={f.id} className="ign-row"><span className="ellip">{f.name}</span><span className={`mono ${f.x >= 1.5 ? 'good' : f.x < 1 ? 'faint' : ''}`}>{f.x}× · {f.posts} posts</span></div>
+            <div key={f.id} className="ign-row"><span className="ellip">{f.name}</span><span className={`mono ${f.x >= 1.5 ? 'good' : f.x != null && f.x < 1 ? 'faint' : ''}`}>{f.x != null && `${f.x}× · `}{f.posts} posts</span></div>
           )) : <div className="faint" style={{ fontSize: 13 }}>Not enough tagged posts yet</div>}
         </div>
         <div>
           <div className="eyebrow">Best posts</div>
           {(ig.best || []).map((p) => (
-            <a key={p.code} className="ign-row link" href={p.url} target="_blank" rel="noreferrer"><span className="ellip">{p.line || p.code}</span><span className="mono">{kfmt(p.views ?? p.likes)} · {p.x}×</span></a>
+            <a key={p.code} className="ign-row link" href={p.url} target="_blank" rel="noreferrer"><span className="ellip">{p.line || p.code}</span><span className="mono">{kfmt(p.views ?? p.likes)}{p.x != null && ` · ${p.x}× usual`}</span></a>
           ))}
         </div>
       </div>
-      <div className="faint" style={{ fontSize: 12, marginTop: 10 }}>Public numbers from the swipe file's nightly pull. Saves and reach need the client's own Instagram insights. {ig.unlinked ? `${ig.unlinked} posts in the last ${ig.days} days aren't on an HQ card.` : ''}</div>
+      <div className="faint" style={{ fontSize: 12, marginTop: 10 }}>Public numbers from Trending's nightly pull. Saves and reach need the client's own Instagram insights. {ig.unlinked ? `${ig.unlinked} posts in the last ${ig.days} days aren't on an HQ card.` : ''}</div>
     </div>
   );
 }
@@ -412,12 +431,17 @@ const NEXT = { new: 'engaged', engaged: 'hot', hot: 'booked', booked: 'new' };
 
 function Leads({ slug, summary }) {
   const [name, setName] = useState('');
+  const adding = useRef(false); // Enter twice adds one lead
   const toast = useToast();
   const max = Math.max(1, summary.funnel[0]?.n || 0);
   const add = async () => {
-    if (!name.trim()) return;
-    await api('/api/leads', { method: 'POST', body: { client: slug, name: name.trim().replace(/^@/, ''), handle: name.trim().startsWith('@') ? name.trim().slice(1) : null } }).catch((e) => toast(e.message, 'err'));
-    setName('');
+    if (!name.trim() || adding.current) return;
+    adding.current = true;
+    try {
+      await api('/api/leads', { method: 'POST', body: { client: slug, name: name.trim().replace(/^@/, ''), handle: name.trim().startsWith('@') ? name.trim().slice(1) : null } });
+      setName(''); // only once it's saved, so a failed add keeps what was typed
+    } catch (e) { toast(e.message, 'err'); }
+    adding.current = false;
   };
   return (
     <div className="card pad">
@@ -433,14 +457,14 @@ function Leads({ slug, summary }) {
       </div>
       <div className="row" style={{ marginTop: 14 }}>
         <input className="input" placeholder="Add a lead: name or @handle" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} style={{ height: 34 }} />
-        <button className="btn sm icon" onClick={add}><Icon name="Plus" size={15} /></button>
+        <button className="btn sm icon" onClick={add} aria-label="Add lead"><Icon name="Plus" size={15} /></button>
       </div>
       <div className="leads">
         {summary.leads.slice(0, 12).map((l) => (
           <div key={l.id} className="lead">
             <span className="grow ellip"><b>{l.name}</b>{l.listing ? <span className="faint"> · {l.listing}</span> : null}</span>
             <span className="faint" style={{ fontSize: 11.5 }}>{ago(l.created_at)}</span>
-            <button className="chip sm" style={{ '--c': LEAD[l.stage].color }} title="Tap to move forward" onClick={() => api(`/api/leads/${l.id}`, { method: 'PATCH', body: { stage: NEXT[l.stage] } })}>
+            <button className="chip sm" style={{ '--c': LEAD[l.stage].color }} title="Tap to move forward" onClick={() => api(`/api/leads/${l.id}`, { method: 'PATCH', body: { stage: NEXT[l.stage] } }).catch((e) => toast(e.message, 'err'))}>
               <Icon name={LEAD[l.stage].icon} size={11} />{LEAD[l.stage].label}
             </button>
           </div>
@@ -451,10 +475,16 @@ function Leads({ slug, summary }) {
   );
 }
 
-function ConnectClient({ c }) {
+// Also used in Settings → Accounts, one per client.
+export function ConnectClient({ c }) {
+  const dialog = useDialog();
   const [token, setToken] = useState('');
   const toast = useToast();
-  if (c.connected) return <div className="card pad row"><span className="dot" style={{ '--c': 'var(--good)' }} /><span className="grow">Instagram connected · trial reels on</span></div>;
+  const disconnect = async () => {
+    if (!(await dialog.confirm({ title: `Disconnect ${c.name}'s Instagram?`, body: `${appName()} stops syncing their posts, messages and numbers until you connect it again.`, ok: 'Disconnect', danger: true }))) return;
+    try { await api('/api/connect/disconnect', { method: 'POST', body: { client: c.slug } }); toast('Disconnected'); } catch (e) { toast(e.message, 'err'); }
+  };
+  if (c.connected) return <div className="card pad row"><span className="dot" style={{ '--c': 'var(--good)' }} /><span className="grow">Instagram connected · trial reels on</span><button className="btn ghost sm" onClick={disconnect}>Disconnect</button></div>;
   const save = async () => {
     try { const r = await api('/api/connect/token', { method: 'POST', body: { token, client: c.slug } }); setToken(''); toast(`Connected @${r.username}`); }
     catch (e) { toast(e.message, 'err'); }
@@ -463,7 +493,7 @@ function ConnectClient({ c }) {
     <div className="card pad">
       <div className="card-h"><span className="eyebrow">Post + trial reels from the HQ</span><span className="dot" /></div>
       <div className="faint" style={{ fontSize: 12.5, marginBottom: 10 }}>{c.name.split(' ')[0]} accepts the tester invite for the {appName()} app, then paste the token from the Meta dashboard.</div>
-      <div className="row"><input className="input" type="password" placeholder="Access token" value={token} onChange={(e) => setToken(e.target.value)} style={{ height: 34 }} /><button className="btn sm primary" disabled={!token} onClick={save}>Connect</button></div>
+      <div className="row"><input className="input" type="password" placeholder="Access token" value={token} onChange={(e) => setToken(e.target.value)} style={{ height: 34 }} /><button className="btn sm primary" {...why(!token && 'Paste the token first')} onClick={save}>Connect</button></div>
     </div>
   );
 }

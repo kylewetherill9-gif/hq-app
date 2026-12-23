@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon, useToast } from './ui.jsx';
+import { Icon, Loading, useToast, useDialog, why, whyBlocked, StateIcon, CopyBtn, toClipboard, beat, Shut } from './ui.jsx';
 import { KINDS, STAGES, blocking, optionGroups, translated } from '../lib/meta.js';
-import { PLATFORM, countFor } from '../lib/platforms.js';
-import { api, useLive, thumbSrc, coverOf, isPlanned, niceTitle, dur, mediaUrl } from '../lib/api.js';
+import { PLATFORM, countFor, cookLocked, sentWords } from '../lib/platforms.js';
+import { api, useLive, seenCaps, thumbSrc, coverOf, isPlanned, niceTitle, dur, mediaUrl, undoStage } from '../lib/api.js';
 import CoverPicker from './CoverPicker.jsx';
+import { PostedOn, Numbers, useNumbers, numbersLine } from './Rows.jsx';
 import SlideEditor from './SlideEditor.jsx';
+import VideoEditor from './VideoEditor.jsx';
+import { trimHeld, wontOpen } from '../lib/cut.js';
+import ClaudeEdit, { isNext, newSlides, newVersion, slideName } from './ClaudeEdit.jsx';
+import { on as featureOn } from '../lib/config.js';
+import { fullCaption, seenOf } from '../lib/rules.js';
 
 // Where the last click landed, so the post grows out of the picture you tapped.
 const tap = { x: 0.5, y: 0.5 };
@@ -17,16 +23,32 @@ const capOf = (i, p) => i.captions?.[p] || (p === 'instagram' ? i.caption : '') 
 // client mode (Present) hides status, approve and edit.
 // review mode (#/review): today's posts one by one, Approve moves on, Edits opens the reel's project in Edits.
 export default function PostViewer({ id, item: given, ids = [], onGo, onClose, onEdit, onApproved, clientMode = false, clientInfo, review = false }) {
-  const { data, reload, setData } = useLive(id ? `/api/items/${id}` : null);
-  const item = data && data.id === id ? data : given && given.id === id ? given : data;
+  const { data, error: loadErr, reload, setData } = useLive(id ? `/api/items/${id}` : null);
+  const { data: settings } = useLive(clientMode ? null : '/api/plan/settings'); // signatures and link tags
+  // Never the previous post under the new id (left/right, Approve and next): its data or the one passed in, or nothing yet.
+  const item = data && data.id === id ? data : given && given.id === id ? given : null;
   const [slide, setSlide] = useState(0);
   const [tab, setTab] = useState(null);
   const [coverOpen, setCoverOpen] = useState(false);
+  const [did, setDid] = useState(null); // the post approved a moment ago: its button shows the check
+  const showing = useRef(id); // still open? (closed or moved on while it saved: don't bring up the next one)
+  useEffect(() => { showing.current = id; return () => { showing.current = null; }; }, [id]);
+  // Phone: the thumbnail picker takes the big video's place (it has its own), so the big one stops while it's hidden.
+  useEffect(() => {
+    if (!coverOpen || !window.matchMedia('(max-width: 720px)').matches) return undefined;
+    const v = box.current?.querySelector('.pvw-media video');
+    if (!v || v.paused) return undefined;
+    v.pause();
+    return () => { if (v.isConnected) v.play().catch(() => {}); }; // closed with the post: it stays quiet
+  }, [coverOpen]);
+  const [ceOpen, setCeOpen] = useState(() => isNext(id)); // Edit with Claude (ClaudeEdit.jsx)
+  const [ceNow, setCeNow] = useState(false); // with a new version waiting: showing the one on the post instead
   const [leaving, setLeaving] = useState(false);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [at, setAt] = useState(0);
-  const [editing, setEditing] = useState(null); // caption text being edited
+  const [trim, setTrim] = useState(false); // Trim is open, over the viewer
+  const [ed, setEd] = useState(null); // the caption being edited: { id, p: platform, text, was }. Leaving it any way but Cancel saves it
   const [busy, setBusy] = useState(false);
   const [armed, setArmed] = useState(false); // Post now needs a second tap
   const [picking, setPicking] = useState(null); // the Date being chosen for Schedule
@@ -36,8 +58,34 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   const origin = useMemo(() => `${tap.x * 100}% ${tap.y * 100}%`, []);
 
   const close = () => { setLeaving(true); setTimeout(onClose, 180); };
+  // Next, back, closed or a click elsewhere with a caption still open: its words are saved, not dropped.
+  const keepWords = async (e) => {
+    if (e.text === e.was) return false;
+    const put = (text, was) => api(`/api/items/${e.id}/caption`, { method: 'POST', body: { platform: e.p, text, was } });
+    const { replaced } = (await put(e.text, e.was)) || {};
+    if (replaced) toast(`${PLATFORM[e.p].label} caption saved. It had changed while you wrote`, 'ok', { label: 'Use the other one', run: () => put(replaced).catch((x) => toast(x.message, 'err')) });
+    else toast(`${PLATFORM[e.p].label} caption saved`);
+    return true;
+  };
+  const edNow = useRef(null); edNow.current = ed;
+  useEffect(() => () => { if (edNow.current) keepWords(edNow.current).catch((x) => toast(x.message, 'err')); }, [id]);
   const k = ids.indexOf(id);
   const go = (d) => { const n = ids[k + d]; if (n) onGo(n); };
+  // A finger on the post: sideways turns the slide (or goes to the next post when there is none), down closes it.
+  const touch = useRef(null);
+  const swipe = {
+    onTouchStart: (e) => { touch.current = e.touches.length === 1 && !e.target.closest('button, .pvw-bar, .pvw-opt') ? { x: e.touches[0].clientX, y: e.touches[0].clientY, top: box.current?.scrollTop || 0 } : null; },
+    onTouchEnd: (e) => {
+      const from = touch.current; touch.current = null;
+      if (!from || e.touches.length) return;
+      const dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y;
+      if (Math.abs(dx) > 56 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
+        const d = dx < 0 ? 1 : -1, last = Math.min(slide, Math.max(0, media.length - 1));
+        if (!isVid && media.length > 1 && last + d >= 0 && last + d < media.length) setSlide(last + d);
+        else if (!ceOpen && !coverOpen) go(d);
+      } else if (dy > 120 && dy > 1.6 * Math.abs(dx) && from.top <= 0) close(); // only when it was at the top already, not on the way back up
+    },
+  };
   const media = item?.media || [];
   const groups = useMemo(() => optionGroups(media), [item?.media]);
   // Slides whose text the owner can move (Edit text): server/slidepages.js
@@ -52,6 +100,19 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   const [peek, setPeek] = useState(null); // a removed slide shown big (its binPath), to look at before putting it back
   const cur = media[Math.min(slide, Math.max(0, media.length - 1))];
   const isVid = cur?.type === 'video';
+  // Claude's new version plays here until it is applied or discarded; New / Now switches at the same moment of the video.
+  // A new version nobody has looked at yet: Edit with Claude opens by itself, so it plays as soon as the post is opened.
+  const shownNew = useRef(null);
+  useEffect(() => {
+    const e = !clientMode && item?.kind === 'reel' && !['published', 'publishing'].includes(item.stage) ? newVersion(item) : null;
+    if (e && shownNew.current !== e.v) { shownNew.current = e.v; setCeOpen(true); }
+  }, [item?.id, item?.meta?.assist?.video?.result?.edit?.v]);
+  const nv = isVid && ceOpen && !clientMode && item.kind === 'reel' ? newVersion(item) : null;
+  const showNv = nv && !ceNow ? nv : null;
+  const keepAt = useRef(null);
+  const flip = (now) => { keepAt.current = vid.current?.currentTime ?? null; setCeNow(now); };
+  // On a phone the post sits under the panel: bring it into view when the version they asked for is ready.
+  const showNew = (arrived) => { setCeNow(false); if (arrived && window.matchMedia('(max-width: 1000px)').matches) setTimeout(() => box.current?.querySelector('.pvw-media')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); };
   // A second creative on the same card (meta.extraMedia), e.g. the carousel for Instagram + Facebook and the video for
   // X + LinkedIn. Both show: the carousel on the left to click through, the video on the right, playing.
   const extra = item?.meta?.extraMedia;
@@ -65,6 +126,11 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   const slideUrl = (m) => (swap ? `/media/${id}/x/${extra.media.indexOf(m)}?v=${Math.round(m.mtime || 0)}-${m.size || 0}` : mediaUrl(id, media.indexOf(m), m));
   const xvUrl = xv && (swap ? mediaUrl(id, media.indexOf(xv), xv) : `/media/${id}/x/${extra.media.indexOf(xv)}?v=${Math.round(xv.mtime || 0)}-${xv.size || 0}`);
   const dual = swap || (!!xv && media.length > 0 && !isVid);
+  // Edit with Claude on a carousel HQ can draw (server/slidepages.js): the slides Claude changed show new, each with its New / Now.
+  const askSlides = !!cur && !isVid && !dual && !clientMode && !['published', 'publishing'].includes(item?.stage) && pages.some((p) => p.ask);
+  const ns = askSlides && ceOpen ? newSlides(item) : null;
+  const nsUrl = (m) => (ns?.slides[slideName(m)] ? `/media/${id}/e/${encodeURIComponent(slideName(m))}?v=${ns.v}` : null);
+  const picUrl = (m) => (!ceNow && nsUrl(m)) || mediaUrl(id, media.indexOf(m), m);
   // Two versions of one reel side by side (meta.compare = { media, label, baseLabel }), playing in sync, the left with
   // sound.
   const cmp = isVid && !clientMode ? item?.meta?.compare : null;
@@ -89,7 +155,7 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   const playable = isVid || dual;
   const toggle = () => { const v = vid.current; if (!v) return; const all = vids.current.filter(Boolean); if (v.paused) { v.play().catch(() => {}); vid2.current?.play().catch(() => {}); all.forEach((x) => x.play().catch(() => {})); } else { v.pause(); all.forEach((x) => x.pause()); } };
 
-  useEffect(() => { setSlide(0); setPeek(null); setAt(0); setEditing(null); setPicking(null); setArmed(false); box.current?.scrollTo(0, 0); }, [id]);
+  useEffect(() => { setSlide(0); setPeek(null); setAt(0); setEd(null); setTrim(false); setPicking(null); setArmed(false); setCeNow(false); box.current?.scrollTo(0, 0); }, [id]);
   // Start with sound, but only when the window is on screen and in use: a hidden or background window
   // (opened by `hq review`, a test tab) stays paused so nothing plays out loud by itself. Hidden → pause.
   useEffect(() => {
@@ -97,7 +163,7 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
     v.muted = muted;
     if (document.visibilityState !== 'visible' || !document.hasFocus()) { v.pause(); return; }
     v.play().catch(() => { v.muted = true; setMuted(true); v.play().catch(() => {}); });
-  }, [id, dual ? xv?.path : cur?.path]);
+  }, [id, dual ? xv?.path : cur?.path, showNv?.v]);
   useEffect(() => {
     const hide = () => { if (document.visibilityState !== 'visible') vid.current?.pause(); };
     document.addEventListener('visibilitychange', hide);
@@ -105,30 +171,33 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   }, []);
   useEffect(() => {
     const f = (e) => {
-      if (editText) return; // the text editor has the keys
+      if (editText || trim || e.metaKey || e.ctrlKey || e.altKey) return; // the text editor has the keys; ⌘A, ⌘S and the like are the Mac's
       if (/input|textarea|select/i.test(document.activeElement?.tagName)) return;
       if (e.key === 'Escape' && item && peekR) { e.stopImmediatePropagation(); setPeek(null); }
       else if (item && peekR && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); const j = goneOrder.indexOf(peekK) + (e.key === 'ArrowRight' ? 1 : -1); if (goneOrder[j] !== undefined) setPeek(keyOf(gone[goneOrder[j]])); }
       else if (item && peekR && e.key === 'Enter') { e.preventDefault(); restoreSlide(peekK); }
       else if (e.key === 'Escape') { e.stopImmediatePropagation(); close(); }
+      else if ((e.key === ' ' || e.key === 'Enter') && document.activeElement?.matches?.('.pvw button:focus-visible, .pvw a:focus-visible')) return; // Tab got here: the key presses that button
       else if (e.key === ' ' && playable) { e.preventDefault(); toggle(); }
       else if (e.key === 'ArrowRight') { if (slides.length > 1 && slide < slides.length - 1) setSlide(slide + 1); else go(1); }
       else if (e.key === 'ArrowLeft') { if (slides.length > 1 && slide > 0) setSlide(slide - 1); else go(-1); }
       else if (review && item && (e.key === 's' || e.key === 'S') && canPost && !blocked && !item.byHand) { e.preventDefault(); openPicker(); }
       else if (item?.byHand && (e.key === 'a' || e.key === 'A') && canPost && !blocked && item.stage !== 'approved') { e.preventDefault(); setStage('approved'); }
-      else if (review && (e.key === 'e' || e.key === 'E') && item?.kind === 'reel') { e.preventDefault(); openEdits(); }
+      else if (review && (e.key === 'e' || e.key === 'E') && item?.kind === 'reel' && featureOn('edits')) { e.preventDefault(); openEdits(); }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && item && !peekR && cutBtn) { e.preventDefault(); cutSlide(media.indexOf(dual ? shown : cur)); }
     };
     window.addEventListener('keydown', f, true);
     return () => window.removeEventListener('keydown', f, true);
   });
 
-  if (!item) return <div className="pvw"><div className="pvw-load"><Icon name="Loader" className="spin" size={24} /></div></div>;
+  if (!item) return <div className="pvw"><div className="pvw-load">{loadErr ? <Loading error={loadErr} retry={reload}><button className="btn" onClick={onClose}>Close</button></Loading> : <Icon name="Loader" className="spin" size={24} />}</div></div>;
 
   const c = clientInfo || item.clientInfo || {};
   const plats = c.platforms?.length ? c.platforms : ['instagram'];
   const t = plats.includes(tab) ? tab : plats[0];
   const text = capOf(item, t);
+  // What Copy (and Cook) really puts under the post: the caption, then the signature and hashtags. Shown under it, so nothing is a surprise.
+  const added = text && !clientMode ? fullCaption(item, t, { ...(settings || {}), utmDomains: '' }).slice(text.trim().length).trim() : '';
   const when = item.scheduled_at || item.published_at;
   const cover = thumbSrc(coverOf(item));
   const ratio = dual ? (shown?.w ? shown.w / shown.h : 4 / 5) : item.kind === 'reel' || item.kind === 'story' ? 9 / 16 : cur?.w ? cur.w / cur.h : 4 / 5;
@@ -147,9 +216,10 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   // Schedule = post at the day and time on the calendar; Post now = right away (second tap confirms).
   // Either one queues the post for Claude, who sends it through Cook (server /publish, `hq queue`).
   const canPost = !clientMode && media.length > 0 && !['published', 'publishing'].includes(item.stage);
-  const cook = item.meta?.cook?.status; // 'waiting' (Claude still has to send it) | 'sent' (it's in Cook)
+  const cook = item.meta?.cook?.status; // 'waiting' (Claude still has to send it) | 'sending' (HQ is) | 'sent' (it's in Cook) | 'approve' (Cook wants its own OK)
+  const inCook = cookLocked(item);
   const queued = item.stage === 'scheduled' && !!cook;
-  const fmtWhen = (d) => new Date(d).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\./g, '');
+  const fmtWhen = (d) => new Date(d).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\./g, '');
   const whenLabel = item.scheduled_at ? fmtWhen(item.scheduled_at) : null;
   const openPicker = () => {
     const base = item.scheduled_at && Date.parse(item.scheduled_at) > Date.now() ? item.scheduled_at : (() => { const d = new Date(Date.now() + 36e5); d.setMinutes(0, 0, 0); return d; })();
@@ -157,27 +227,31 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   };
   const post = async (at) => {
     if (!at && !armed) { setArmed(true); setTimeout(() => setArmed(false), 4000); return; }
+    if (!(await saveCaption())) return; // words still being typed go with it, or it doesn't go
     if (at && Date.parse(at) <= Date.now()) return toast('Pick a time that hasn\u2019t passed', 'err');
     setBusy(true);
     try {
-      await api(`/api/items/${id}/publish`, { method: 'POST', body: at ? { at: new Date(at).toISOString() } : {} });
+      const r = await api(`/api/items/${id}/publish`, { method: 'POST', body: { ...(at ? { at: new Date(at).toISOString() } : {}), seen: seenOf(item) } });
+      const sender = r?.meta?.cook?.status === 'sending' ? 'HQ is sending it to Cook' : 'Claude sends it to Cook';
       setPicking(null);
       const left = review && onApproved ? onApproved(id) : null;
-      toast(!at ? 'Posting now · Claude is sending it to Cook' : `Scheduled for ${fmtWhen(at)} · Claude sends it to Cook${left ? ` · ${left} more` : ''}`);
+      toast(!at ? `Posting now · ${sender}` : `Scheduled for ${fmtWhen(at)} · ${sender}${left ? ` · ${left} more` : ''}`);
       if (left === null) reload();
     } catch (e) { toast(e.message, 'err'); }
     setBusy(false); setArmed(false);
   };
   // A client with nothing in Cook: Approve here, and the owner posts it by hand
   const setStage = async (stage) => {
+    if (busy || !(await saveCaption())) return;
     setBusy(true);
     try {
-      await api(`/api/items/${id}`, { method: 'PATCH', body: { stage } });
-      const left = stage === 'approved' && review && onApproved ? onApproved(id) : null;
-      toast(stage === 'approved' ? `Approved · post it by hand${left ? ` · ${left} more` : ''}` : 'Back in Review');
+      await api(`/api/items/${id}`, { method: 'PATCH', body: { stage, seen: seenOf(item) } });
+      if (stage === 'approved') { setDid(id); await beat(); } // the check draws itself in the button, then the next one comes
+      const left = stage === 'approved' && review && onApproved && showing.current === id ? onApproved(id) : null;
+      toast(stage === 'approved' ? `Approved · post it by hand${left ? ` · ${left} more` : ''}` : 'Back in Review', 'ok', stage === 'approved' && item?.stage === 'review' ? undoStage(id, 'review', toast, reload) : null);
       if (left === null) reload();
     } catch (e) { toast(e.message, 'err'); }
-    setBusy(false);
+    setBusy(false); setDid(null);
   };
   const unschedule = async () => {
     try { await api(`/api/items/${id}`, { method: 'PATCH', body: { stage: 'approved' } }); toast('Unscheduled'); reload(); }
@@ -193,12 +267,10 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   };
   // Quick caption fix without leaving the viewer. Marks the card edited so Drive scans never overwrite it.
   const saveCaption = async () => {
-    try {
-      const captions = { ...(item.captions || {}), [t]: editing };
-      await api(`/api/items/${id}`, { method: 'PATCH', body: { captions, ...(t === 'instagram' ? { caption: editing } : {}), meta: { ...(item.meta || {}), edited: true } } });
-      setEditing(null); reload(); toast(`${PLATFORM[t].label} caption saved`);
-    } catch (e) { toast(e.message, 'err'); }
+    if (!ed) return true;
+    try { if (await keepWords(ed)) reload(); setEd(null); return true; } catch (e) { toast(e.message, 'err'); return false; }
   };
+  const editing = ed ? ed.text : null;
   const rv = item.meta?.review;
   // The owner only sees what needs their decision: items with an `ask`
   // that isn't answered yet. Everything else is the maker's job and stays in meta.review for the log.
@@ -239,7 +311,7 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
     // Keep the old option's text in step with what the captions said, so switching back finds it word for word.
     const hookOptions = item.meta.hookOptions.map((o) => ({ ...o, ...(o.text === curHook.text && hookLine ? { text: hookLine } : {}), current: o.text === h.text }));
     try {
-      await api(`/api/items/${id}`, { method: 'PATCH', body: { captions: caps, ...(item.caption ? { caption: swap(item.caption) } : {}), meta: { ...(item.meta || {}), hookOptions, edited: true } } });
+      await api(`/api/items/${id}`, { method: 'PATCH', body: { captions: caps, captionsWas: seenCaps(item), ...(item.caption ? { caption: swap(item.caption) } : {}), set: { hookOptions, edited: true } } });
       reload(); toast(hit ? `Hook ${h.id || ''} is in ${hit} caption${hit > 1 ? 's' : ''}` : `Hook ${h.id || ''} picked · the captions didn't carry the old hook word for word, so check them`);
     } catch (e) { toast(e.message, 'err'); }
   };
@@ -317,48 +389,67 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
   const cutBtn = peekR ? (
     <button className="pvw-go pvw-textbtn" onClick={() => restoreSlide(peekK)} disabled={optBusy} title="Put this slide back in its place (Enter)"><Icon name="Undo2" size={18} />Put this slide back</button>
   ) : strip && imgCount > 1 && cur?.type === 'image' && !og && (
-    <button className="pvw-go alt pvw-textbtn" onClick={() => cutSlide(media.indexOf(dual ? shown : cur))} disabled={optBusy} title="Remove this slide (Delete). It goes to Removed under the slides, one tap from coming back"><Icon name="Trash2" size={18} />Remove slide {slide + 1}</button>
+    <button className="pvw-go alt pvw-textbtn pvw-cut" onClick={() => cutSlide(media.indexOf(dual ? shown : cur))} disabled={optBusy} title="Remove this slide (Delete). It goes to Removed under the slides, one tap from coming back"><Icon name="Trash2" size={18} />Remove slide {slide + 1}</button>
   );
-  const copy = () => navigator.clipboard.writeText(text).then(() => toast(`${PLATFORM[t].label} caption copied`)).catch(() => toast('Could not copy', 'err'));
 
   return (
-    <div className={`pvw ${leaving ? 'out' : ''}`} ref={box} role="dialog" aria-label={titleOf(item)}>
+    <div className={`pvw ${leaving ? 'out' : ''}`} ref={box} role="dialog" aria-label={titleOf(item)} onScroll={(e) => e.currentTarget.classList.toggle('down', e.currentTarget.scrollTop > 8)}>
       {cover && <img className="pvw-amb" src={cover} alt="" />}
       <header className="pvw-h">
         {c.avatar && <img className="pvw-av" src={c.avatar} alt="" />}
         <div className="pvw-t">
           <b className="ellip">{titleOf(item)}</b>
-          <span className="ellip">{[item.meta?.place, when && new Date(when).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })].filter(Boolean).join(' · ')}</span>
+          <span className="ellip">{review && k >= 0 && ids.length > 1 && <i className="pvw-kn">{k + 1} of {ids.length} · </i>}{[item.meta?.place, when && new Date(when).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })].filter(Boolean).join(' · ')}</span>
         </div>
         <span className="grow" />
         {review && k >= 0 && <span className="pvw-st">{k + 1} of {ids.length} to review</span>}
-        {!review && !clientMode && <span className="pvw-st">{isPlanned(item) ? 'Planned' : STAGES[item.stage]?.label}{item.stage !== 'published' && item.meta?.cook?.status === 'waiting' ? ' · waiting for Cook' : item.stage !== 'published' && item.meta?.cook?.status === 'sent' ? ' · in Cook' : ''}</span>}
+        {!review && !clientMode && <span className="pvw-st">{isPlanned(item) ? 'Planned' : STAGES[item.stage]?.label}{item.stage === 'published' ? '' : { waiting: ' · waiting for Cook', sending: ' · sending to Cook', sent: ' · in Cook', approve: ' · approve it in Cook', failed: ' · Cook refused it' }[cook] || ''}</span>}
         <button className="pvw-x" onClick={close} aria-label="Close"><Icon name="X" size={20} /></button>
       </header>
 
-      <div className={`pvw-stage ${dual || cmp || bi ? 'dual' : ''} ${many ? 'many' : ''} ${strip && gone.length && !dual ? 'gone' : ''}`} style={{ '--r': stageRatio, '--sum': bi ? ratio * 2 : ratio + (cmp ? cratio : xratio) }} onClick={(e) => e.target === e.currentTarget && close()}>
+      <div className={`pvw-stage ${dual || cmp || bi ? 'dual' : ''} ${many ? 'many' : ''} ${strip && gone.length && !dual ? 'gone' : ''} ${ceOpen && !clientMode && (askSlides || isVid && item.kind === 'reel') ? 'ce' : ''}`} style={{ '--r': stageRatio, '--sum': bi ? ratio * 2 : ratio + (cmp ? cratio : xratio) }} onClick={(e) => e.target === e.currentTarget && close()}>
         {/* Left of the video: the reel's own tools. Right: the decision, big. */}
         {!clientMode && item.kind === 'reel' && (
           <div className="pvw-side l">
-            {isVid && <button className={`pvw-tool ${coverOpen ? 'on' : ''}`} onClick={() => setCoverOpen((o) => !o)} title="Pick the cover: Suggested, Choose frame or Upload image"><Icon name="Image" size={18} />Thumbnail</button>}
-            <button className="pvw-tool" onClick={openEdits} disabled={busy} title="Open this reel in Edits (E)"><img src="/app-icons/edits.png" alt="" />Open in Edits</button>
+            {isVid && item.stage !== 'published' && <button className={`pvw-tool ${ceOpen ? 'on' : ''}`} onClick={() => { setCeOpen((o) => !o); setCoverOpen(false); }} title="Ask Claude to change the video: text, captions, cuts, zooms, sound. Or the words of the post"><Icon name="Sparkles" size={18} />Edit with Claude</button>}
+            {isVid && !['published', 'publishing'].includes(item.stage) && !inCook && <button className="pvw-tool" {...why(trimHeld(item))} onClick={() => setTrim(true)} title="Trim the ends, cut out the middle, join clips"><Icon name="Scissors" size={18} />Trim</button>}
+            {isVid && item.stage !== 'published' && <button className={`pvw-tool ${coverOpen ? 'on' : ''}`} onClick={() => { setCoverOpen((o) => !o); setCeOpen(false); }} title="Pick the cover: Suggested, Choose frame or Upload image"><Icon name="Image" size={18} />Thumbnail</button>}
+            {onEdit && <button className="pvw-tool" onClick={() => onEdit(id)} title="Open the full post: script, captions, files"><Icon name="Pencil" size={18} />Edit post</button>}
+            {featureOn('edits') && <button className="pvw-tool" onClick={openEdits} disabled={busy} title="Open this reel in Edits (E)"><img src="/app-icons/edits.png" alt="" />Open in Edits</button>}
             {coverOpen && isVid && <div className="pvw-cover"><CoverPicker item={item} onChange={reload} disabled={item.stage === 'published'} /></div>}
+            {ceOpen && isVid && <ClaudeEdit item={item} reload={reload} onNew={(arrived) => { keepAt.current = null; showNew(arrived); }} openCover={() => { setCeOpen(false); setCoverOpen(true); }} />}
+          </div>
+        )}
+        {askSlides && item.kind !== 'reel' && (
+          <div className="pvw-side l">
+            <button className={`pvw-tool ${ceOpen ? 'on' : ''}`} onClick={() => setCeOpen((o) => !o)} title="Ask Claude to change the slides: the words, how big they are, where they sit. Or the words of the post"><Icon name="Sparkles" size={18} />Edit with Claude</button>
+            {onEdit && <button className="pvw-tool" onClick={() => onEdit(id)} title="Open the full post: captions, hook, notes"><Icon name="Pencil" size={18} />Edit post</button>}
+            {ceOpen && <ClaudeEdit item={item} kind="slides" reload={reload} onNew={(arrived) => { showNew(arrived); setPeek(null); const e = newSlides(item); if (e && !e.slides[slideName(cur)]) setSlide(Math.max(0, media.findIndex((m) => e.slides[slideName(m)]))); }} />}
+          </div>
+        )}
+        {!clientMode && item.stage === 'published' && (item.meta?.cook?.live || item.meta?.firstComment || item.meta?.postedVia === 'hand') && (
+          <div className="pvw-side r">
+            <div className="pvw-pick">
+              <span className="pvw-when"><Icon name="CircleCheck" size={18} />It’s live</span>
+              {item.meta?.postedVia === 'hand' ? <HandPost item={item} plats={plats} reload={reload} /> : <><PostedOn item={item} /><Numbers item={item} /><FirstComment item={item} /></>}
+            </div>
           </div>
         )}
         {canPost && (
           <div className="pvw-side r">
             {item.byHand ? (
               <>
-                {item.stage === 'approved' ? (
+                {item.stage === 'approved' && did !== id ? (
                   <div className="pvw-pick">
                     <span className="pvw-when"><Icon name="CircleCheck" size={18} />Approved</span>
-                    <span className="pvw-sub">{(c.name || 'This client').split(' ')[0]} isn't in Cook, so you post it by hand. The slides and the Caption Doc are in their Drive folder.</span>
-                    <button className="pvw-ghost" onClick={() => setStage('review')} disabled={busy}>Undo</button>
+                    <span className="pvw-sub">{c.name || 'This space'} isn't in Cook, so this one is yours to post.</span>
+                    <HandPost item={item} plats={plats} reload={reload} />
+                    {!Object.keys(item.meta?.handPosts || {}).length && <button className="pvw-ghost" onClick={() => setStage('review')} disabled={busy}>Undo approve</button>}
                   </div>
                 ) : (
                   <>
-                    <button className="pvw-go" onClick={() => setStage('approved')} disabled={blocked || busy} title="Approve (A)"><Icon name="Check" size={20} />Approve</button>
-                    <span className="pvw-sub">{(c.name || 'This client').split(' ')[0]} isn't in Cook: once you approve, it goes into their Drive folder for you to post by hand{whenLabel ? ` (${whenLabel})` : ''}.</span>
+                    <button className="pvw-go" onClick={() => setStage('approved')} aria-busy={busy} title="Approve (A)" {...why(did !== id && whyBlocked(item.checks))}><StateIcon name="Check" busy={busy} done={did === id} size={20} />{did === id ? 'Approved' : 'Approve'}</button>
+                    <span className="pvw-sub">{c.name || 'This space'} isn't in Cook, so you post it by hand. Approve it and the files and captions are ready here.{whenLabel ? (Date.parse(item.scheduled_at) < Date.now() ? ` Its day went by (${whenLabel}).` : ` Planned for ${whenLabel}.`) : ''}</span>
                   </>
                 )}
                 {pg && !peekR && <button className="pvw-go alt pvw-textbtn" onClick={() => setEditText(pg)} title="Move, resize or rewrite this slide's text"><Icon name="Move" size={18} />Edit text · slide {slide + 1}</button>}
@@ -368,21 +459,24 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
               <div className="pvw-pick">
                 <b>When should it post?</b>
                 <DateTimePick value={picking} onChange={setPicking} />
-                <button className="pvw-go" onClick={() => post(picking)} disabled={blocked || busy || !picking}><Icon name="CalendarClock" size={20} />Schedule it</button>
+                <button className="pvw-go" onClick={() => post(picking)} disabled={busy || !picking} {...why(whyBlocked(item.checks))}><StateIcon name="CalendarClock" busy={busy} size={20} />Schedule it</button>
                 <span className="pvw-sub">{fmtWhen(picking)}{picking.getFullYear() !== new Date().getFullYear() ? `, ${picking.getFullYear()}` : ''}</span>
                 <button className="pvw-ghost" onClick={() => setPicking(null)}>Cancel</button>
               </div>
             ) : queued ? (
               <div className="pvw-pick">
-                <span className="pvw-when"><Icon name={cook === 'sent' ? 'CircleCheck' : 'Clock'} size={18} />{whenLabel}</span>
-                <span className="pvw-sub">{cook === 'sent' ? 'In Cook. It posts on its own.' : 'Scheduled. Claude is sending it to Cook.'}</span>
-                {cook !== 'sent' && <button className="pvw-ghost" onClick={openPicker}>Change time</button>}
-                {cook !== 'sent' && <button className="pvw-ghost" onClick={unschedule}>Unschedule</button>}
+                <span className="pvw-when"><Icon name={cook === 'sent' ? 'CircleCheck' : cook === 'sending' ? 'Loader' : 'Clock'} className={cook === 'sending' ? 'spin' : undefined} size={18} />{whenLabel}</span>
+                {(inCook || item.meta?.cook?.back) && <PostedOn item={item} />}
+                <span className="pvw-sub">{{ sent: 'In Cook. It posts on its own.', sending: 'HQ is sending it to Cook…', approve: 'In Cook. Approve it there and it posts on its own.' }[inCook ? cook : 'back'] || (item.meta?.cook?.back ? 'Not going out yet.' : 'Scheduled. Claude is sending it to Cook.')}</span>
+                {cook === 'approve' && item.meta?.cook?.url && <a className="pvw-ghost" href={item.meta.cook.url} target="_blank" rel="noreferrer">Approve in Cook</a>}
+                {!inCook && <button className="pvw-ghost" onClick={openPicker}>Change time</button>}
+                {!inCook && <button className="pvw-ghost" onClick={unschedule}>Unschedule</button>}
               </div>
             ) : (
               <>
-                <button className="pvw-go" onClick={openPicker} disabled={blocked || busy} title="Choose the day and time (S)"><Icon name="CalendarClock" size={20} />Schedule</button>
-                <button className={`pvw-go alt ${armed ? 'armed' : ''}`} onClick={() => post(null)} disabled={blocked || busy}><Icon name="Send" size={19} />{armed ? 'Tap again to post' : 'Post now'}</button>
+                {cook === 'failed' && item.error && <span className="pvw-sub pvw-err">{item.error}</span>}
+                <button className="pvw-go" onClick={openPicker} disabled={busy} title="Choose the day and time (S)" {...why(whyBlocked(item.checks))}><Icon name="CalendarClock" size={20} />Schedule</button>
+                <button className={`pvw-go alt ${armed ? 'armed' : ''}`} onClick={() => post(null)} disabled={busy} {...why(whyBlocked(item.checks))}><StateIcon name="Send" busy={busy} size={19} />{armed ? 'Tap again to send' : 'Send to Cook now'}</button>
                 {whenLabel && <span className="pvw-sub">On the calendar for {whenLabel}</span>}
                 {/* Edit text sits with the buttons, never over the slide */}
                 {pg && !peekR && <button className="pvw-go alt pvw-textbtn" onClick={() => setEditText(pg)} title="Move, resize or rewrite this slide's text"><Icon name="Move" size={18} />Edit text · slide {slide + 1}</button>}
@@ -445,14 +539,17 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
             <span className="pvw-lbl">{tr.label || 'English'}</span>
           </div>
         )}
-        <div className="pvw-media" style={{ '--r': ratio, transformOrigin: origin }}>
+        <div className="pvw-media" style={{ '--r': ratio, transformOrigin: origin }} {...swipe}>
           {bi && !peekR && <span className="pvw-lbl">{tr.baseLabel || 'Français'} · posts</span>}
+          {wontOpen(cur) && !nv && <Shut m={cur} />}
           {isVid ? (
             <>
-              <video ref={vid} src={mediaUrl(id, media.indexOf(cur), cur)} poster={cover || undefined} playsInline loop preload="auto" onClick={toggle}
+              {nv && <div className="seg pvw-nv v"><button className={showNv ? 'on' : ''} onClick={() => showNv || flip(false)}>New</button><button className={showNv ? '' : 'on'} onClick={() => showNv && flip(true)}>Now</button></div>}
+              <video ref={vid} src={showNv ? `/media/${id}/e?v=${showNv.v}` : mediaUrl(id, media.indexOf(cur), cur)} poster={showNv ? undefined : cover || undefined} playsInline loop preload="auto" onClick={toggle}
+                onLoadedMetadata={(e) => { if (keepAt.current != null) { e.currentTarget.currentTime = Math.min(keepAt.current, Math.max(0, e.currentTarget.duration - 0.2)); keepAt.current = null; } }}
                 onPlay={() => setPaused(false)} onPause={() => setPaused(true)} onTimeUpdate={(e) => setAt(e.currentTarget.currentTime)} />
               {paused && <button className="pvw-play" onClick={toggle} aria-label="Play"><Icon name="Play" size={34} fill="currentColor" /></button>}
-              <div className="pvw-bar" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (vid.current?.duration) vid.current.currentTime = ((e.clientX - r.left) / r.width) * vid.current.duration; }}><i style={{ width: `${cur.duration ? (at / cur.duration) * 100 : 0}%` }} /></div>
+              <div className="pvw-bar" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); if (vid.current?.duration) vid.current.currentTime = ((e.clientX - r.left) / r.width) * vid.current.duration; }}><i style={{ width: `${cur.duration ? (at / (showNv?.total || cur.duration)) * 100 : 0}%` }} /></div>
               <button className="pvw-snd" onClick={() => { const v = vid.current; v.muted = !v.muted; setMuted(v.muted); }} aria-label={muted ? 'Turn sound on' : 'Turn sound off'}><Icon name={muted ? 'VolumeX' : 'Volume2'} size={18} /></button>
             </>
           ) : peekR ? (
@@ -468,7 +565,8 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
             </>
           ) : cur ? (
             <>
-              <img key={cur.path} src={mediaUrl(id, media.indexOf(cur), cur)} alt="" style={cur.thumb ? { background: `url(${thumbSrc(cur.thumb)}) center / contain no-repeat` } : undefined} />
+              {nsUrl(cur) && <div className="seg pvw-nv"><button className={ceNow ? '' : 'on'} onClick={() => setCeNow(false)}>New</button><button className={ceNow ? 'on' : ''} onClick={() => setCeNow(true)}>Now</button></div>}
+              <img key={cur.path} src={picUrl(cur)} alt="" style={cur.thumb ? { background: `url(${thumbSrc(cur.thumb)}) center / contain no-repeat` } : undefined} />
               {media.length > 1 && <>
                 {slide > 0 && <button className="pvw-sl l" onClick={() => setSlide(slide - 1)} aria-label="Previous slide"><Icon name="ChevronLeft" size={20} /></button>}
                 {slide < media.length - 1 && <button className="pvw-sl r" onClick={() => setSlide(slide + 1)} aria-label="Next slide"><Icon name="ChevronRight" size={20} /></button>}
@@ -502,9 +600,9 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
           <span className={`pvw-strip-n ${over > 0 ? 'over' : ''}`}>{imgCount} slide{imgCount === 1 ? '' : 's'}{over > 0 ? ` · cut ${over} to get to 10` : ''}</span>
           <div className="pvw-strip-row">
             {media.map((m, n) => m.type === 'image' && (
-              <div key={m.path} className={`pvw-th ${n === slide && !peekR ? 'on' : ''}`}>
+              <div key={m.path} className={`pvw-th ${n === slide && !peekR ? 'on' : ''} ${nsUrl(m) ? 'new' : ''}`}>
                 <button className="pvw-th-img" onClick={() => { setPeek(null); setSlide(n); }} title={`Slide ${n + 1}`}>
-                  <img src={mediaUrl(id, n, m)} alt="" /><i>{n + 1}</i>
+                  <img src={picUrl(m)} alt="" /><i>{n + 1}</i>
                 </button>
                 {imgCount > 1 && <button className="pvw-th-x" onClick={() => cutSlide(n)} disabled={optBusy} title={`Remove slide ${n + 1}`} aria-label={`Remove slide ${n + 1}`}><Icon name="X" size={13} /></button>}
               </div>
@@ -550,30 +648,31 @@ export default function PostViewer({ id, item: given, ids = [], onGo, onClose, o
         <div className="pvw-tabs" role="tablist">
           {plats.map((p) => (
             <button key={p} role="tab" aria-selected={t === p} className={`${t === p ? 'on' : ''} ${capOf(item, p) ? '' : 'none'}`}
-              onClick={() => { setTab(p); caps.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }}>
+              onClick={async () => { if (p !== t && !(await saveCaption())) return; setTab(p); caps.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }}>
               <Icon name={PLATFORM[p].icon} size={18} />{PLATFORM[p].label}
             </button>
           ))}
         </div>
         <div className="pvw-cap" key={t}>
           {editing !== null
-            ? <textarea className="pvw-edit" value={editing} onChange={(e) => setEditing(e.target.value)} rows={Math.min(18, editing.split('\n').length + 2)} autoFocus />
-            : text ? <p>{text}</p> : <p className="none">{item.writing ? 'Claude is writing this one…' : `No ${PLATFORM[t].label} caption yet`}</p>}
+            ? <textarea className="pvw-edit" value={editing} onChange={(e) => setEd({ ...ed, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveCaption(); }} aria-label={`${PLATFORM[ed.p].label} caption`} rows={Math.min(18, editing.split('\n').length + 2)} autoFocus />
+            : text ? <><p>{text}</p>{added && <p className="pvw-added" title="Added when it's copied or posted">{added}</p>}</> : <p className="none">{item.writing ? 'Claude is writing this one…' : `No ${PLATFORM[t].label} caption yet`}</p>}
           <div className="pvw-cf">
             {editing !== null ? <>
               <button className="btn primary sm" onClick={saveCaption}><Icon name="Check" size={14} />Save</button>
-              <button className="btn ghost sm" onClick={() => setEditing(null)}>Cancel</button>
+              <button className="btn ghost sm" onClick={() => setEd(null)}>Cancel</button>
             </> : <>
-              {text && <button className="btn ghost sm" onClick={copy}><Icon name="Copy" size={14} />Copy</button>}
-              {!clientMode && <button className="btn ghost sm" onClick={() => setEditing(text)}><Icon name="Pencil" size={14} />Edit caption</button>}
+              {text && <CopyBtn key={t} className="btn ghost sm" get={() => (clientMode ? text : fullCaption(item, t, settings || {}))}>Copy</CopyBtn>}
+              {!clientMode && !['published', 'publishing'].includes(item.stage) && <button className="btn ghost sm" {...why(sentWords(item, t) && 'Cook has these words already. Cancel it in Cook to change them')} onClick={() => setEd({ id, p: t, text, was: text })}><Icon name="Pencil" size={14} />Edit caption</button>}
             </>}
-            {text && !clientMode && <span className="mono">{countFor(t, editing ?? text)} / {PLATFORM[t].limit}</span>}
+            {text && !clientMode && <span className="mono">{countFor(t, [editing ?? text, added].filter(Boolean).join('\n\n'))} / {PLATFORM[t].limit}</span>}
             <span className="grow" />
             {item.meta?.music && item.kind === 'reel' && <span className="pvw-m"><Icon name="Music2" size={14} />{item.meta.music}</span>}
             {isVid && cur.duration && <span className="mono">{dur(cur.duration)}</span>}
           </div>
         </div>
       </section>
+      {trim && <VideoEditor item={item} reload={reload} onClose={() => setTrim(false)} />}
       {editText && (
         <SlideEditor id={id} index={editText.index} slot={editText.slot} lang={editText.lang} also={editText.also} page={editText.page} edit={editText.edit}
           ratio={media[editText.index]?.w && media[editText.index]?.h ? media[editText.index].w / media[editText.index].h : 0.8}
@@ -613,7 +712,7 @@ function Checks({ item, onChange }) {
         <p key={c.id} className={c.level}>
           <i className="pvw-ck-dot" />
           <span className="grow">{c.label}</span>
-          <button className="pvw-ck-ok" onClick={() => fine(c)} title="Mark this as fine for this post">It’s fine</button>
+          {!c.must && <button className="pvw-ck-ok" onClick={() => fine(c)} title="Mark this as fine for this post">It’s fine</button>}
         </p>
       ))}
     </div>
@@ -654,3 +753,157 @@ function DateTimePick({ value, onChange }) {
     </div>
   );
 }
+
+// Posting by hand, from the viewer. On an iPhone: Get the files, then Share opens the share sheet (Save Video, or
+// straight into Instagram). Two taps because iOS refuses a share that starts after a long download. On this Mac: Show
+// in Finder. Elsewhere: download. Then copy each platform's caption and mark it posted; the last mark publishes the
+// post (Undo in the toast takes it back).
+// On a phone the files come by themselves once the day is here, so Share is one tap; an app's row copies its caption and
+// opens the app.
+const APPS = {
+  instagram: ['instagram://app', 'https://www.instagram.com/'], facebook: ['fb://', 'https://www.facebook.com/'], tiktok: ['tiktok://', 'https://www.tiktok.com/tiktokstudio/upload'],
+  youtube: ['youtube://', 'https://studio.youtube.com/'], linkedin: ['linkedin://', 'https://www.linkedin.com/feed/'], linkedin_page: ['linkedin://', 'https://www.linkedin.com/feed/'],
+};
+const HOSTS = { instagram: /instagram\.com/i, facebook: /facebook\.com|fb\.(com|watch|me)/i, tiktok: /tiktok\.com/i, youtube: /youtu\.?be/i, linkedin: /linkedin\.com|lnkd\.in/i, linkedin_page: /linkedin\.com|lnkd\.in/i };
+// Nothing sends the first comment (Cook posts the caption only), so it's here to copy at the moment it's needed.
+function FirstComment({ item }) {
+  const toast = useToast();
+  const text = (item.meta?.firstComment || '').trim();
+  if (!text) return null;
+  return (
+    <div className="hp-list">
+      <div className="hp-row"><button className="hp-open" onClick={() => toClipboard(text).then(() => toast('First comment copied'), (e) => toast(e.message, 'err'))} title={text}>
+        <Icon name="MessageCircle" size={16} /><span className="hp-name">Copy the first comment<i className="hp-clip">{text}</i></span></button></div>
+    </div>
+  );
+}
+
+function HandPost({ item, plats, reload }) {
+  const toast = useToast();
+  const dialog = useDialog();
+  const [files, setFiles] = useState(null);
+  const [getting, setGetting] = useState(false);
+  const [busy, setBusy] = useState(null);
+  const [went, setWent] = useState(null); // the app just opened: its circle is the next tap
+  const marks = item.meta?.handPosts || {};
+  const live = item.stage === 'published'; // posted everywhere: only the links are left to add
+  const read = useNumbers(item); // HQ often finds the post itself, link and numbers
+  const found = (p) => read?.rows?.find((r) => r.platform === p);
+  const { data: settings } = useLive('/api/plan/settings');
+  const media = item.media || [];
+  const filesKey = `${item.id} ${media.map((m) => `${m.path}@${m.mtime || ''}`).join()}`; // a new cut is a new file: Share never sends the old one
+  const touch = window.matchMedia?.('(pointer: coarse)').matches;
+  const onThisMac = ['localhost', '127.0.0.1'].includes(location.hostname) || !!window.webkit?.messageHandlers?.hqBar;
+  const call = (body) => api(`/api/items/${item.id}/hand-posted`, { method: 'POST', body: { platforms: plats, ...body } }).then((r) => { if (r?.error) throw new Error(r.error); return r; });
+
+  const mine = useRef(null); // which files are being fetched: an answer for older ones is dropped
+  const get = async () => {
+    const forFiles = filesKey; mine.current = forFiles;
+    if (onThisMac && !touch) {
+      try { const r = await api(`/api/items/${item.id}/reveal`, { method: 'POST' }); if (r?.error) throw new Error(r.error); } catch (e) { toast(e.message, 'err'); }
+      return;
+    }
+    setGetting(true);
+    try {
+      const base = niceTitle(item).slice(0, 40).replace(/[^\w\- ]+/g, '').trim() || 'post';
+      const list = [];
+      for (let i = 0; i < media.length; i++) {
+        const m = media[i];
+        const r = await fetch(mediaUrl(item.id, i, m));
+        if (!r.ok) throw new Error(`Couldn't get ${m.name || `file ${i + 1}`}`);
+        const blob = await r.blob();
+        const ext = (m.name || m.path || '').match(/\.[a-z0-9]+$/i)?.[0] || (m.type === 'video' ? '.mp4' : '.jpg');
+        list.push(new File([blob], `${base}${media.length > 1 ? ` ${i + 1}` : ''}${ext}`, { type: blob.type || (m.type === 'video' ? 'video/mp4' : 'image/jpeg') }));
+      }
+      if (mine.current !== forFiles) return; // the post got a new version meanwhile: that one is on its way
+      if (navigator.canShare?.({ files: list })) setFiles(list);
+      else {
+        for (const f of list) { const u = URL.createObjectURL(f); const a = document.createElement('a'); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60e3); }
+        toast(`Downloaded ${list.length} file${list.length > 1 ? 's' : ''}`);
+      }
+    } catch (e) { if (mine.current === forFiles) toast(e.message, 'err'); }
+    if (mine.current === forFiles) setGetting(false);
+  };
+  useEffect(() => {
+    setFiles(null); setWent(null); setGetting(false); mine.current = null;
+    if (touch && media.length && item.scheduled_at && Date.parse(item.scheduled_at) - Date.now() < 12 * 3600e3 && Object.keys(marks).length < plats.length) get();
+  }, [filesKey]);
+  const share = async () => {
+    try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') toast(e.message, 'err'); }
+  };
+  const words = (p) => {
+    const text = fullCaption(item, p, settings || {}); // the same words Cook sends: with the signature, hashtags and link tags
+    const label = PLATFORM[p]?.label || p;
+    if (!text || !(capOf(item, p) || item.caption)) { toast(`No ${label} caption yet`, 'err'); return null; } // hashtags alone aren't a caption
+    if (!capOf(item, p)) toast(`No ${label} caption yet, so the Instagram one is copied`);
+    return text;
+  };
+  const copy = async (p) => {
+    const text = words(p);
+    if (!text) return;
+    try { await toClipboard(text); } catch (e) { toast(e.message, 'err'); return; } // the app still opens
+    if (capOf(item, p)) toast(`${PLATFORM[p]?.label || p} caption copied`);
+  };
+  const open = async (p) => {
+    const text = (capOf(item, p) || item.caption) && fullCaption(item, p, settings || {}), to = APPS[p]; // no caption: copy() says so, and the app stays closed
+    await copy(p);
+    if (!text || !to) return;
+    setWent(p);
+    if (touch) location.href = to[0]; else window.open(to[1], '_blank', 'noopener');
+  };
+  const mark = async (p) => {
+    setBusy(p);
+    try {
+      const r = await call({ platform: p });
+      if (r.stage === 'published') toast('Posted everywhere · it’s live', 'ok', { label: 'Undo', run: () => call({ platform: p, undo: true }).then(() => { toast('Back to Approved'); reload(); }).catch((e) => toast(e.message, 'err')) });
+      reload();
+    } catch (e) { toast(e.message, 'err'); }
+    setBusy(null);
+  };
+  const unmark = async (p) => { setBusy(p); try { await call({ platform: p, undo: true }); reload(); } catch (e) { toast(e.message, 'err'); } setBusy(null); };
+  const addLink = async (p) => {
+    const link = await dialog.prompt({ title: `Link to the ${PLATFORM[p]?.label || p} post`, body: 'Paste it so Results can find this post later. Optional.', placeholder: 'https://', value: marks[p]?.link || '', ok: 'Save link' });
+    if (!link) return;
+    if (!/^https?:\/\/\S+$/.test(link.trim())) { toast('That doesn’t look like a link', 'err'); return; }
+    if (HOSTS[p] && !HOSTS[p].test(link.trim())) { toast(`That link isn’t from ${PLATFORM[p]?.label || p}`, 'err'); return; }
+    setBusy(p);
+    try { await call({ platform: p, link: link.trim() }); reload(); toast('Link saved'); } catch (e) { toast(e.message, 'err'); }
+    setBusy(null);
+  };
+  const left = plats.filter((p) => !marks[p]);
+
+  return (
+    <div className="hp">
+      {!live && media.length > 0 && (files
+        ? <button className="pvw-go" onClick={share}><Icon name="Share" size={18} />Share {files.length > 1 ? `${files.length} files` : media[0].type === 'video' ? 'the video' : 'the photo'}</button>
+        : <button className="pvw-go alt" onClick={get} disabled={getting}>
+            <Icon name={getting ? 'Loader' : onThisMac && !touch ? 'FolderOpen' : 'Download'} size={18} className={getting ? 'spin' : ''} />
+            {getting ? 'Getting the files…' : onThisMac && !touch ? 'Show in Finder' : touch ? 'Save to this phone' : 'Download the files'}
+          </button>)}
+      <div className="hp-list">
+        {plats.map((p) => {
+          const done = marks[p];
+          const label = PLATFORM[p]?.label || p;
+          return (
+            <div key={p} className={`hp-row ${done ? 'done' : ''} ${done && live ? 'live' : ''}`}>
+              {done && live && (done.link || found(p)?.link) ? <a className="hp-open" href={done.link || found(p).link} target="_blank" rel="noreferrer"><Icon name={PLATFORM[p]?.icon || 'Globe'} size={16} /><span className="hp-name">{label}<i>{found(p) ? numbersLine(found(p), 2) : 'See the post'}</i></span></a>
+                : done && live ? <button className="hp-open" onClick={() => addLink(p)} disabled={busy === p}><Icon name={PLATFORM[p]?.icon || 'Globe'} size={16} /><span className="hp-name">{label}<i>Add its link</i></span></button>
+                : done ? <><Icon name={PLATFORM[p]?.icon || 'Globe'} size={16} /><span className="hp-name">{label}</span></>
+                : <button className="hp-open" onClick={() => open(p)}><Icon name={PLATFORM[p]?.icon || 'Globe'} size={16} /><span className="hp-name">{label}<i>{went === p ? 'Posted? Tick it' : APPS[p] ? 'Copy and open' : 'Copy caption'}</i></span></button>}
+              {done && live && !done.link ? null : done
+                ? <button className={`hp-ic ${done.link ? 'on' : ''}`} onClick={() => addLink(p)} disabled={busy === p} aria-label={done.link ? `Change the ${label} link` : `Add the ${label} link`} title={done.link || 'Add the live link'}><Icon name="Link2" size={15} /></button>
+                : <CopyBtn className="hp-ic" size={15} get={() => words(p)} aria-label={`Copy the ${label} caption`} title="Copy caption only" />}
+              <button className={`hp-check ${done ? 'on' : went === p ? 'next' : ''}`} onClick={() => (done ? unmark(p) : mark(p))} disabled={busy === p} aria-pressed={!!done}
+                aria-label={done ? `Posted on ${label}. Tap if it isn't` : `Mark posted on ${label}`} title={done ? 'Posted · tap to undo' : 'Mark posted'}>
+                {done && <Icon name="Check" size={14} />}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <FirstComment item={item} />
+      {left.length > 0 && <span className="pvw-sub">{media.length ? 'Save it, then tap an app: its caption is copied, ready to paste. ' : ''}{left.length === plats.length ? 'It goes live in HQ once every circle is ticked.' : `${left.length} to go.`}</span>}
+    </div>
+  );
+}
+

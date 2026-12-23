@@ -7,7 +7,7 @@
 //
 // Per-client rules come from clients/<slug>/profile.md ("- **Label:** value" lines), all optional:
 //   - **Words to never use:** huge (say spacious), amazing, nestled      → banned words in captions and on-screen text
-//   - **Must appear on every post:** Acme Painting Co.                    → each caption names it (" · " or ";" for several)
+//   - **Must appear on every post:** Demo Bakery                          → each caption names it (" · " or ";" for several)
 //   - **ManyChat:** no                                                    → captions need no comment keyword
 //   - **Instagram handles:** Jane Doe @janedoe · John Roe: none            → credited names use their @handle
 //   - **Sign-off:** …                                                     → never counted as a repeated caption line
@@ -19,11 +19,14 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { getSetting, setSetting, changed, listItems } from './db.js';
-import { isDataless, freeGB, THUMB_DIR } from './media.js';
+import { isDataless, freeGB, THUMB_DIR, probe } from './media.js';
 import { PLATFORM, countFor } from '../src/lib/platforms.js';
 import { contentRoot, clientsRoot, internalClientsRoot, internalOf } from './config.js';
+import { planSettings } from './plan.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TOOLS_PY = path.join(HERE, '../data/whisper/venv/bin/python'); // has Pillow and numpy (install.sh --editing)
+const PY3 = fs.existsSync(TOOLS_PY) ? TOOLS_PY : 'python3';
 const REPO = path.join(HERE, '../../..');
 const run = (cmd, args, opts = {}) => new Promise((res) => {
   const p = execFile(cmd, args, { maxBuffer: 64 * 1024 * 1024, timeout: 180_000, ...opts }, (err, stdout, stderr) => res({ err, stdout: String(stdout || ''), stderr: String(stderr || '') }));
@@ -221,7 +224,8 @@ function captionChecks(item, client, rules) {
     (cd.caption || '').trim() === (item.caption || '').trim() ? 'Caption doc matches' : `Caption changed since the client's Caption doc was made: update ${cd.url}`);
   const hasVideo = (item.media || []).some((m) => m.type === 'video');
   // YouTube takes video only. X takes 4 images: a carousel that needs every slide sets meta.xImages = "none" and skips X.
-  const plats = (client?.platforms?.length ? client.platforms : ['instagram']).filter((p) => (p !== 'youtube' || hasVideo) && (p !== 'x' || item.meta?.xImages !== 'none'));
+  // The accounts ticked on this post (meta.accounts), else every platform the space posts to.
+  const plats = (item.meta?.accounts?.length ? item.meta.accounts : client?.platforms?.length ? client.platforms : ['instagram']).filter((p) => (p !== 'youtube' || hasVideo) && (p !== 'x' || item.meta?.xImages !== 'none'));
   const cap = (p) => item.captions?.[p] || (p === 'instagram' ? item.caption : '') || '';
   const label = (p) => PLATFORM[p]?.label || p;
   const missing = plats.filter((p) => !cap(p).trim());
@@ -462,7 +466,7 @@ function findBlips(raw, ydif, dur) {
 
 // Frame brightness and on-screen text colours (server/textcheck.py), cached by file and colours.
 export async function analyzeFrames(file, colours) {
-  const r = await run('python3', [path.join(HERE, 'textcheck.py')], { input: JSON.stringify({ file, colours }), timeout: 300_000 });
+  const r = await run(PY3, [path.join(HERE, 'textcheck.py')], { input: JSON.stringify({ file, colours }), timeout: 300_000 });
   try { const d = JSON.parse(r.stdout); return d.error ? null : d; } catch { return null; }
 }
 
@@ -642,7 +646,7 @@ function reelChecks(item, client, r) {
 
 // ---------- carousels: read the slides ----------
 async function analyzeImages(files) {
-  const r = await run('python3', [path.join(HERE, 'imgcheck.py')], { input: JSON.stringify(files) });
+  const r = await run(PY3, [path.join(HERE, 'imgcheck.py')], { input: JSON.stringify(files) });
   try { return JSON.parse(r.stdout); } catch { return null; }
 }
 
@@ -655,7 +659,11 @@ function carouselChecks(item, r, recent, house, photos, client) {
   const posted = (item.media || []).filter((m) => m.type === 'image' && !/option/i.test(m.name || path.basename(m.path || ''))).length;
   add('max-10', posted <= 10, 'error', posted <= 10 ? `${posted} slide${posted === 1 ? '' : 's'} (10 at most)` : `${posted} slides: Instagram and Facebook take 10 at most, cut ${posted - 10}`);
   // Dead space: a third or more of the slide's content area has no detail (imgcheck.py).
-  const empty = slides.map((x, i) => ({ n: i + 1, e: x.empty })).filter((x) => x.e >= 0.33);
+  // Words alone on a flat color are a style, not a hole: only a nearly blank one counts there (finished text slides run 0.58 to 0.84).
+  const textOf = (x) => { try { const h = fs.readFileSync(path.join(path.dirname(x.path), '_pages', `${path.parse(x.path).name}.html`), 'utf8'); return /<html[^>]*\bdata-plain/.test(h) ? h.match(/window\.SLIDE\s*=\s*([\s\S]*?);?\s*<\/script>/)?.[1] || null : null; } catch { return null; } };
+  const words = slides.map((x) => (x.path ? textOf(x) : null));
+  const plain = (i) => !!words[i] && !/"photo"\s*:\s*[^n\s]/.test(words[i]);
+  const empty = slides.map((x, i) => ({ n: i + 1, e: x.empty, max: plain(i) ? 0.93 : 0.33 })).filter((x) => x.e >= x.max);
   add('dead-space', !empty.length, 'warn', empty.length ? `Empty space on slide${empty.length > 1 ? 's' : ''} ${empty.map((x) => x.n).join(', ')}` : 'No empty space');
   // A photo still loading when the slide was drawn leaves the page's plain #111 along the bottom. Only slides the
   // renderer drew (their page is in _pages/): a hand-made dark slide may end in a plain dark strip on purpose.
@@ -665,7 +673,7 @@ function carouselChecks(item, r, recent, house, photos, client) {
   const small = slides.filter((x) => x.w < 2160).length;
   add('2x', !small, 'warn', small ? `${small} slide${small > 1 ? 's are' : ' is'} under 2160 px wide (export at 2×)` : 'Exported at 2×');
   const dup = [];
-  for (let i = 0; i < slides.length; i++) for (let j = i + 1; j < slides.length; j++) if (hamming(slides[i].hash, slides[j].hash) <= 3) dup.push(`${i + 1} and ${j + 1}`);
+  for (let i = 0; i < slides.length; i++) for (let j = i + 1; j < slides.length; j++) if (hamming(slides[i].hash, slides[j].hash) <= 3 && !(plain(i) && plain(j) && words[i] !== words[j])) dup.push(`${i + 1} and ${j + 1}`);
   // A talking video told as a swipe-through (format video-to-carousel) repeats its photos on every slide on purpose.
   const sameTwo = item.meta?.format === 'video-to-carousel';
   add('repeat', !dup.length || sameTwo, 'warn', sameTwo ? 'Same photos on every slide, like the ref' : dup.length ? `Slides ${dup.join(', ')} look the same` : 'No repeated slides');
@@ -960,6 +968,9 @@ function gapCheck(item, client) {
   const mine = Date.parse(dayOf(item.scheduled_at));
   const prev = mine - 864e5;
   if (prev <= Date.parse(dayOf(new Date().toISOString()))) return [];
+  // A space with posting slots (Settings → Planner) isn't meant to post every day: only an empty slot day is a gap.
+  const slots = planSettings().slots?.[item.client] || [];
+  if (slots.length && !slots.some((s) => s.d === new Date(prev).getUTCDay())) return [];
   const others = listItems().filter((i) => i.client === item.client && i.id !== item.id && i.scheduled_at && live.includes(i.stage));
   if (others.some((i) => Date.parse(dayOf(i.scheduled_at)) === prev)) return [];
   const label = new Date(prev + 12 * 36e5).toLocaleDateString('en-CA', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).replace(/\./g, '');
@@ -970,7 +981,7 @@ function oneADay(item, client) {
   const day = dayOf(item.scheduled_at);
   const same = listItems().filter((i) => i.client === item.client && i.id !== item.id && i.scheduled_at && LIVE.includes(i.stage) && dayOf(i.scheduled_at) === day);
   return [{ id: 'one-a-day', ok: !same.length, level: 'warn', group: 'calendar',
-    label: same.length ? `${same.length + 1} posts on ${day}: ${same.map(titleOf).join(', ')} too. One post a day: put the new one on the next day and push the rest back` : 'Only post that day' }];
+    label: same.length ? `${same.length + 1} posts on ${new Date(item.scheduled_at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}: this and ${same.slice(0, 2).map((i) => `“${titleOf(i)}”`).join(', ')}${same.length > 2 ? ` + ${same.length - 2} more` : ''}. One a day does better: move one` : 'Only post that day' }];
 }
 function calendarChecks(item, client) {
   const gap = [...gapCheck(item, client), ...oneADay(item, client)];
@@ -1084,7 +1095,11 @@ export async function preflight(item, client, { wait = false, audit = false } = 
       ...remakeChecks(item), ...calendarChecks(item, client), ...benchChecks(item), ...speakerCheck(item)] : []),
     ...folderChecks(item, client, audit), ...approvedCaptionsCheck(item), ...twinPlacementCheck(item), ...editPageCheck(item),
   ];
-  if (live) {
+  // A file that won't open (a take cut off half way): looked at again first, since reading it can fail for a moment.
+  const shut = [];
+  if (live) for (const m of item.media || []) if (m.error && !(m.w > 0) && !m.cloud && fs.existsSync(m.path) && !((await probe(m.path)).w > 0)) shut.push(m);
+  if (shut.length) out.push({ id: 'opens', ok: false, level: 'error', must: true, group: 'files', label: `“${shut[0].name}” won’t open${shut.length > 1 ? `, and ${shut.length - 1} more` : ''}. Film it again, or add the file again` });
+  else if (live) {
     const m = await mediaResult(item, { wait });
     if (m.state === 'checking') out.push({ id: 'files', ok: true, level: 'info', label: 'Checking the video and slides…', group: 'files', pending: true });
     else if (m.state === 'cloud') out.push({ id: 'files', ok: false, level: 'warn', label: 'The file is in the cloud and the disk is nearly full, so it wasn’t checked', group: 'files' });
@@ -1105,5 +1120,5 @@ export async function preflight(item, client, { wait = false, audit = false } = 
       : { id: 'text-length', ok: te <= 8, level: 'error', group: 'video', label: te <= 8 ? `On-screen text on the opening only (ends ${te.toFixed(2)} s)` : `On-screen text runs to ${te.toFixed(1)} s: end it on a cut in the opening shots, not the whole video` });
   }
   return out.map((c) => (asIs && AS_IS.has(c.id) && !c.ok ? { ...c, ok: true, level: 'info', label: `${c.label} · videographer's cut, posted as is` }
-    : !c.ok && okd[c.id] ? { ...c, ok: true, overridden: true } : c));
+    : !c.ok && okd[c.id] && !c.must ? { ...c, ok: true, overridden: true } : c));
 }

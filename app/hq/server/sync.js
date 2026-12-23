@@ -1,8 +1,15 @@
-// Pull from Instagram into the local cache: profile, posts + insights, comments, DMs.
+// Pull from Instagram into the local cache: profile, posts + insights, comments, DMs; and the Facebook Page's comments and
+// Messenger chats when the token is the Meta system-user one (server/facebook.js).
 // Light loop (comments + DMs) every 3 min, full loop (posts, insights, profile) every 20 min.
 import { db, now, setSetting, getSetting, changed, log, listItems, updateItem } from './db.js';
 import * as IG from './instagram.js';
+import * as FB from './facebook.js';
+import * as YT from './youtube.js';
+import * as GB from './gbp.js';
+import * as LI from './linkedin.js';
+import * as SP from './igspaces.js';
 import { env } from './env.js';
+import { warmPics } from './ownpics.js';
 
 const MEDIA_FIELDS = 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count,children{media_type,media_url,thumbnail_url}';
 const day = (d = new Date()) => d.toISOString().slice(0, 10);
@@ -53,8 +60,8 @@ function saveMedia(m, insights) {
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET caption=excluded.caption, media_url=excluded.media_url,
     thumbnail_url=excluded.thumbnail_url, like_count=excluded.like_count, comments_count=excluded.comments_count,
     insights=COALESCE(excluded.insights, ig_media.insights), children=excluded.children, fetched_at=excluded.fetched_at`)
-    .run(m.id, m.caption || '', m.media_type, m.media_product_type, m.media_url || null, m.thumbnail_url || null, m.permalink,
-      m.timestamp, m.like_count ?? 0, m.comments_count ?? 0, insights ? JSON.stringify(insights) : null,
+    .run(m.id, m.caption || '', m.media_type ?? null, m.media_product_type ?? null, m.media_url || null, m.thumbnail_url || null, m.permalink ?? null,
+      m.timestamp ?? null, m.like_count ?? 0, m.comments_count ?? 0, insights ? JSON.stringify(insights) : null,
       m.children ? JSON.stringify(m.children.data) : null, now());
 }
 
@@ -117,11 +124,11 @@ export async function syncComments(posts = 12) {
       db.prepare(`INSERT INTO ig_comments(id, media_id, parent_id, username, from_id, text, timestamp, like_count, hidden, mine, answered)
         VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text, like_count=excluded.like_count,
         hidden=excluded.hidden, answered=MAX(ig_comments.answered, excluded.answered)`)
-        .run(c.id, id, null, c.username, c.from?.id || null, c.text, c.timestamp, c.like_count || 0, c.hidden ? 1 : 0, mine ? 1 : 0, answered);
+        .run(c.id, id, null, c.username ?? null, c.from?.id || null, c.text ?? '', c.timestamp ?? null, c.like_count || 0, c.hidden ? 1 : 0, mine ? 1 : 0, answered);
       for (const r of replies) {
         const rMine = r.username === myName || r.from?.id === myId;
         db.prepare(`INSERT INTO ig_comments(id, media_id, parent_id, username, from_id, text, timestamp, mine, answered)
-          VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING`).run(r.id, id, c.id, r.username, r.from?.id || null, r.text, r.timestamp, rMine ? 1 : 0);
+          VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO NOTHING`).run(r.id, id, c.id, r.username ?? null, r.from?.id || null, r.text ?? '', r.timestamp ?? null, rMine ? 1 : 0);
       }
     }
   }
@@ -158,22 +165,27 @@ export async function syncInbox() {
     try {
       const r = await IG.ig(`/${t.id}`, { params: { fields: 'messages.limit(20){id,created_time,from,to,message,attachments}' } });
       msgs = r.messages?.data || [];
-    } catch {}
+    } catch (e) {
+      // Skip this thread (it's read again next pass). Writing it with no messages would blank it and reopen it.
+      if ([4, 17, 32, 613].includes(e?.code) || (e?.code >= 80000 && e?.code < 80100) || /limit/i.test(e?.message || '')) throw e;
+      continue;
+    }
     for (const m of msgs) {
       const mine = m.from?.id === myId ? 1 : 0;
       const isNew = !db.prepare('SELECT 1 FROM ig_messages WHERE id = ?').get(m.id);
       if (isNew && !mine && known) fresh++;
       db.prepare(`INSERT INTO ig_messages(id, thread_id, from_id, from_username, text, created_time, mine, attachments)
         VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`)
-        .run(m.id, t.id, m.from?.id, m.from?.username, m.message || '', m.created_time, mine, m.attachments ? JSON.stringify(m.attachments.data || m.attachments) : null);
+        .run(m.id, t.id, m.from?.id ?? null, m.from?.username ?? null, m.message || '', m.created_time ?? null, mine, m.attachments ? JSON.stringify(m.attachments.data || m.attachments) : null);
     }
     const last = msgs[0];
     const lastIn = msgs.find((m) => m.from?.id !== myId);
     db.prepare(`INSERT INTO ig_threads(id, other_id, other_username, updated_time, last_text, last_from_me, last_inbound, done)
       VALUES(?,?,?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET other_username=excluded.other_username, updated_time=excluded.updated_time,
       last_text=excluded.last_text, last_from_me=excluded.last_from_me, last_inbound=excluded.last_inbound,
-      done=CASE WHEN excluded.last_from_me = 0 THEN 0 ELSE ig_threads.done END`)
-      .run(t.id, other.id, other.username, t.updated_time, last?.message || attachmentText(last?.attachments), last?.from?.id === myId ? 1 : 0, lastIn?.created_time || null);
+      done=CASE WHEN excluded.last_from_me = 0 THEN 0 ELSE ig_threads.done END,
+      snooze=CASE WHEN excluded.last_from_me = 0 THEN NULL ELSE ig_threads.snooze END`)
+      .run(t.id, other.id ?? null, other.username ?? null, t.updated_time ?? null, last?.message || attachmentText(last?.attachments) || '', last?.from?.id === myId ? 1 : 0, lastIn?.created_time || null);
   }
   if (fresh) log('instagram', 'dms', `${fresh} new DM${fresh > 1 ? 's' : ''}`);
   changed('inbox');
@@ -181,17 +193,32 @@ export async function syncInbox() {
 
 let busy = false;
 export async function syncAll({ full = true } = {}) {
-  if (!IG.connected() || busy) return;
+  const ig = IG.connected();
+  if (busy || (!ig && !YT.connected() && !GB.connected() && !LI.connected() && !SP.any())) return;
   busy = true;
   try {
-    await IG.refreshTokenIfDue().catch((e) => status('token', false, e.message));
-    const steps = full
-      ? [['profile', syncProfile], ['media', () => syncMedia()], ['comments', () => syncComments()], ['dms', syncInbox]]
-      : [['comments', () => syncComments(6)], ['dms', syncInbox]];
+    const steps = [];
+    if (ig) {
+      await IG.refreshTokenIfDue().then(() => status('token', true), (e) => status('token', false, e.message));
+      steps.push(...(full
+        ? [['profile', syncProfile], ['media', () => syncMedia()], ['comments', () => syncComments()], ['dms', syncInbox]]
+        : [['comments', () => syncComments(6)], ['dms', syncInbox]]));
+      // The Facebook Page (comments + Messenger) rides on the same Meta system-user token (server/facebook.js).
+      if (IG.isFacebookHost()) steps.push(['facebook', () => FB.syncFacebook({ full })]);
+    }
+    // Client spaces' Instagram accounts: their comments and DMs, into the same Inbox (server/igspaces.js).
+    if (SP.any()) steps.push(['spaces', () => SP.syncSpaces({ full })]);
+    // YouTube has its own Google sign-in (server/youtube.js), so it syncs whether or not Instagram is connected.
+    if (YT.connected()) steps.push(['youtube', () => YT.syncYouTube({ full })]);
+    // Google Business Profile reviews (server/gbp.js): hourly checks while Google's approval is pending.
+    if (GB.connected()) steps.push(['google', () => GB.syncGoogle({ full })]);
+    // The LinkedIn Page (server/linkedin.js) reads on its own clock: at most hourly, inside LinkedIn's daily call budget.
+    if (LI.connected()) steps.push(['linkedin', () => LI.syncLinkedIn({ full })]);
     for (const [name, fn] of steps) {
       try { await fn(); status(name, true); } catch (e) { status(name, false, e.message); }
     }
-    setSetting('synced_at', now());
+    if (ig) setSetting('synced_at', now());
+    if (full) warmPics();
     changed('sync');
   } finally {
     busy = false;

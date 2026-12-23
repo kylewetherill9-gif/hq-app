@@ -29,7 +29,8 @@ iconutil -c icns "$WORK/AppIcon.iconset" -o "$WORK/AppIcon.icns"
 mkdir -p public
 sips -z 256 256 "$WORK/icon.png" --out public/icon-256.png >/dev/null
 sips -z 512 512 "$WORK/icon.png" --out public/icon-512.png >/dev/null
-cp public/icon-*.png dist/
+sips -z 180 180 "$WORK/icon.png" --out public/apple-touch-icon.png >/dev/null
+cp public/icon-*.png public/apple-touch-icon.png dist/
 
 echo "→ App"
 DEST="$APP_DIR"; mkdir -p "$DEST"

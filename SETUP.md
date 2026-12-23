@@ -20,12 +20,12 @@ You are setting up **HQ**, a Mac app for planning, approving and posting social 
 3. Check `setup/progress.md`. If it exists, a setup was started before: continue from the first step that isn't ✓.
 
 ## Step 1: Get the files
-1. Run `git clone https://github.com/andrewdias-source/hq-starter.git .` in this folder.
+1. Run `git clone https://github.com/kylewetherill9-gif/hq-app.git .` in this folder.
    - If macOS shows a box asking to install "command line developer tools": tell them, "A box popped up. Click **Install**, then **Agree**. It takes about 5 minutes. Type done when it says it's finished." Then try again.
    - If GitHub asks to sign in (the repo is private and they were invited):
      - Install the GitHub command line (`brew install gh` after step 2), then run `gh auth login --web`.
      - Tell them: "A code will show here and a web page will open. Type the code there and click **Authorize**."
-     - Then `gh repo clone andrewdias-source/hq-starter .`
+     - Then `gh repo clone kylewetherill9-gif/hq-app .`
    - If they were sent a zip file instead: ask them to drag the zip into this folder, then unzip it here yourself.
 2. Make `setup/progress.md` and write `✓ 1 files`.
 
@@ -48,8 +48,8 @@ Ask these one by one. Give a suggested answer each time. Save every answer in `s
 2. **"What's your name, and the email and phone you want on the plans you show clients?"** Phone is optional.
 3. **"What's your own business called, and its Instagram handle?"** This is the "house" account, your own posts.
 4. **"Do you make content for clients, or only for your own brands?"**
-   - Clients: the sidebar says **Clients**.
-   - Only their own brands (for example a personal page and a business page): the sidebar says **Brands**, and each brand gets its own tab.
+   - Either way, each one gets its own page in the sidebar, under **Spaces**.
+   - If they also have a personal page, make it a space with the folder name `personal`: HQ then shows it as **Personal**, next to **Business** (their own business).
 5. **"Who are they?"** For each client or brand, ask in turn:
    - their name;
    - their Instagram handle;
@@ -58,7 +58,7 @@ Ask these one by one. Give a suggested answer each time. Save every answer in `s
    - 3 words for how they sound.
 
    Don't ask for everything else in the profile now. It can be filled in later.
-6. **"What is your niche, the kind of people you make content for?"** For example: "painting contractors", "DJs and electronic music fans", "real estate agents in Denver". The swipe file uses this.
+6. **"What is your niche, the kind of people you make content for?"** For example: "home bakers", "DJs and electronic music fans", "real estate agents in Denver". The swipe file uses this.
 7. **"Where do your videos and photos live?"**
    - Suggest: "I'll make a folder called **HQ Content** in your home folder."
    - If they use Google Drive, use their Drive folder: the path under `~/Library/CloudStorage/GoogleDrive-…/My Drive`. Check that it exists.
@@ -69,13 +69,13 @@ Write `✓ 3 answers` in progress.md.
 ## Step 4: Write their settings
 1. Copy `hq.config.example.json` to `hq.config.json` and fill it in from the answers:
    - `appName`.
-   - `appId`: the app name in lowercase letters only, e.g. "kylehq".
+   - `appId`: the app name in lowercase letters only, e.g. "samhq".
    - `port`: 4848 unless something else uses it; check with `lsof -i :4848`.
    - `owner`, `house`: `slug` is the business name in lowercase with dashes, `name`, and `handle` without the @.
    - `niche`.
-   - `clientsLabel`: "Clients" or "Brands".
+   - `clientsLabel`: "Spaces" (or "Clients", if clients are all they have).
    - `contentRoot`.
-   - Leave `features` as it is (Home, Scripts, Inbox and Swipe file on, the rest off).
+   - Leave `features` as it is (Home, Pipeline, Planner, Scripts, Inbox, Insights and Trending on, the rest off).
 2. Make the folders under `contentRoot`: `My Posts/`, `Clients/<each client or brand name>/01 Weekly/`, and `Internal (not shared)/Clients/`.
 3. Make each client's folder in this repo:
    - copy `clients/_template/` to `clients/<slug>/` and fill in `profile.md` from the answers: name, Instagram link, platforms, posts per week, voice;
@@ -94,9 +94,10 @@ Write `✓ 3 answers` in progress.md.
 2. If macOS asks "<App name> would like to access files in your Documents/Desktop/Google Drive", tell them to click **Allow**.
 3. Open the app (`open -a "<App name>"`) and ask them: "Do you see your app with your name in the top left? Type yes."
 4. Run `hq status` to check it answers.
-5. Write `✓ 5 app`.
+5. **The editing tools.** Run `bash install.sh --editing` in the background and carry on with the next step while it downloads (about 500 MB, no password). They write captions from what is said, let you edit a video by asking (Edit with Claude), and take out wind and noise. Everything stays on their Mac. If it says Google Chrome is missing, tell them HQ needs it to draw slides: "Go to **https://www.google.com/chrome**, download it and open it once. Type done."
+6. Write `✓ 5 app`.
 
-## Step 6: The swipe file (the most important part)
+## Step 6: Trending (the most important part)
 Every night, the swipe file reads the newest posts of the accounts they watch in their niche. It marks the ones doing much better than that account usually does, and shows them as posters in HQ with the hook and format. It costs about $0.30–$0.60 a night through **Treg**.
 
 1. **The accounts to watch.**
@@ -107,7 +108,7 @@ Every night, the swipe file reads the newest posts of the accounts they watch in
    - Tell them: "Go to **https://treg.to**, make a free account, and add $10 of credit. Type done when you're signed in."
    - Install the Treg command line as treg.to's current instructions say, and sign in with `treg login`. That opens a browser: they click Approve.
    - Check with `treg balance`.
-3. **The first pull.** Run `bash scripts/swipe/daily.sh`, then `hq restart`. Open the Swipe file in HQ and ask them: "Do you see posters? Type yes."
+3. **The first pull.** Run `bash scripts/swipe/daily.sh`, then `hq restart`. Open Trending in HQ and ask them: "Do you see posters? Type yes."
 4. **Every night.** Run `bash scripts/swipe/install-nightly.sh`, so it refreshes at 4:30 am while the Mac is on.
 5. Write `✓ 6 swipe`.
 

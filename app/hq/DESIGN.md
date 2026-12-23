@@ -6,19 +6,19 @@ The owner spends whole days in here, and so will editors. It should feel like Ne
 - **Product:** where the owner and their editors turn ideas into posts for their own account and each client, approve them and post them
 - **Character:** cinematic, unhurried, decisive
 - **World:** a screening room at night. Graphite room, the real estate photos and reels are the only thing lit
-- **Moments:** the billboard (the post that needs you most, crisp on the right, its own light filling the room) and the poster rows with the hover preview
+- **Moments:** Home's "Do next" card (the post that needs you most, image first) and the poster rows with the hover preview
 - **Signature:** the progress line under every post, Idea → Live. Blue while in progress, green when live, red when failed. It appears on posters, calendar days, board cards and the editor's stage bar, nowhere else
 
 ## What we took from Netflix, and why
 | Netflix | In the HQ | Why it works |
 |---|---|---|
 | Artwork is the interface | Posts are big 4:5 posters, the chrome is grey | You decide by looking, not reading |
-| Billboard with Play / More info | One post with Review / Approve | Two choices, never a menu |
-| Rows, not menus | Needs you · Pick up where you left off · Up next · one row per client · Ideas · Live | Everything is one scroll away; the half card at the edge invites the next scroll |
+| Billboard with Play / More info | Home's "Do next": one post with Review / Approve | Two choices, never a menu |
+| Rows, not menus | Home is a dashboard you work through: pills top left (what needs you, biggest first) → Do next → Next 7 days, Updates, numbers → Trending | The most urgent thing is always top left; nothing is shown twice |
 | Hover to preview | Poster grows, flips through its slides, Open / Approve / client month | Exploring costs nothing |
 | Watch progress + Continue Watching | Progress line + "Pick up where you left off" (posts you opened, on this Mac) | Unfinished things pull you back |
 | Autoplay next episode | Approve and next: the next post that needs you slides in | No decision point between reviews |
-| Trailer plays in the billboard | A reel plays muted in the billboard frame after 1.6s | Motion where the content is |
+| Trailer plays in the billboard | A reel plays muted in the "Do next" card after 1.6s | Motion where the content is |
 | Top 10 row | Insights: Top 10 this month with big outlined numerals | Real ranking from Instagram data |
 
 The one place we keep friction on purpose: **posting**. Nothing ever posts by itself (CLAUDE.md rule 2), and Post now asks for a second tap.
@@ -32,7 +32,8 @@ The one place we keep friction on purpose: **posting**. Nothing ever posts by it
 - **Type:** General Sans 400 / 500; Geist Mono for counts, dates and meta. Sizes 12 · 13 · 14 · 16 · 20 · 28 · 32 · 52. Sentence case, no uppercase labels, tabular numbers
 - **Spacing:** 4px grid. Page edge 48 (32 under 1280, 16 on phones). Rows 40 apart, posters 8 apart
 - **Radius:** 4 tags · 6 chips · 8 buttons, inputs, posters · 12 frames and menus · 16 cards and panels
-- **Motion:** one curve `cubic-bezier(0.22, 1, 0.36, 1)`; 160ms hover, 200ms menus, 360ms entrances. Hover is a surface or colour change, never a lift. No pulsing, no shimmer. Allowed moments: the hover preview (220ms), the "+1 day" tag on client calendars, confetti only when a client's month is fully booked
+- **Motion:** one curve `cubic-bezier(0.22, 1, 0.36, 1)`; 160ms hover, 200ms menus, 360ms entrances. Hover is a surface or colour change, never a lift. No pulsing, no shimmer. Allowed moments: the hover preview (220ms), the "+1 day" tag on client calendars, confetti only when a client's month is fully booked, and the answers below
+- **Answers (all in `components/ui.jsx`):** the reply to a tap happens where you tapped. Approve shows a spinner only if it's slow, then a check that draws itself, then moves on (`StateIcon`, `beat`). Copy says "Copied" in the button (`CopyBtn`); a toast only when there's more to say. Counts roll to their new value (`Roll`). A finished row folds shut (`foldAway`). Toasts pile up and fan out. The theme opens out from the click. Reduce Motion turns all of it off
 
 ## Rules for new screens
 1. The post's image first; a number second; a sentence only if nothing else works
@@ -40,6 +41,8 @@ The one place we keep friction on purpose: **posting**. Nothing ever posts by it
 3. One primary action per view
 4. Every post shows the progress line
 5. Works at 375px (bottom tab bar) and in the Dock app (min 980px)
+6. A gray button says why: `{...why(!name && 'Give it a name first')}` instead of `disabled`. Plain `disabled` is only for while something is running
+7. Back returns to where you were on the screen; a link opens it at the top (App.jsx does it for every screen)
 
 ## Later
 - "Who's working?" profile picker (Netflix profiles) when editors join

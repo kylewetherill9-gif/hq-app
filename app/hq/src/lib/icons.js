@@ -1,0 +1,26 @@
+// The icons the app uses, by name (ui.jsx <Icon name="…">). Listing them keeps the bundle to these instead of all ~1,600.
+// A new icon: add its lucide name here. A name missing here shows a plain circle (and a console warning while developing).
+export {
+  Activity, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpRight, AtSign,
+  Bell, Bookmark, Building, Building2, Calendar, CalendarCheck, CalendarClock, CalendarDays,
+  CalendarPlus, CalendarRange, Camera, Captions, ChartColumn, ChartNoAxesColumnIncreasing, Check, CheckCheck, CheckCircle2,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, CircleAlert, CircleCheck, CircleDashed,
+  CircleX, Clapperboard, Clock, CloudOff, Columns3, Copy, CornerUpLeft, Delete,
+  Ellipsis, ExternalLink, Eye, EyeOff, Facebook, FileCode, FileQuestion, Film,
+  Flame, FlaskConical, FolderOpen, FolderSync, GalleryHorizontal, Gauge, Globe, Grid3x3,
+  Hammer, Hand, Hash, Heart, HelpCircle, Home, House, Image,
+  ImagePlus, Images, Inbox, Info, Instagram, KeyRound, Languages, Layout,
+  Library, Lightbulb, Link2, Link, Linkedin, List, ListChecks, Loader, MapPin,
+  MessageCircle, MessageSquareText, MessagesSquare, Mic, Minus, Monitor, Moon, MousePointerClick, Move,
+  MoveRight, Music, Music2, OctagonAlert, Palette, PanelLeft, PartyPopper, PenLine,
+  Pencil, PencilLine, Pin, Play, Plus, Radar, Radio, Recycle,
+  Redo, Redo2, RefreshCw, Repeat2, Replace, RotateCw, Save, Scissors, Search,
+  SearchX, Send, Settings, Shapes, Share, Space, Sparkles, Square,
+  Sun, Text, ThumbsUp, Trash2, TrendingDown, TrendingUp, TriangleAlert, Twitter,
+  Type, Undo, Undo2, UserPlus, Users, Video, View, Volume2,
+  VolumeX, Wand, X, Youtube, Zap,
+  FileText, FlipHorizontal2, GitBranch, LayoutTemplate, ListOrdered, MonitorPlay, PanelRightOpen, Pause,
+  RotateCcw, ScrollText, Shuffle, StickyNote, Timer,
+  Layers, Lock, AlarmClock, BookmarkCheck, MessageCircleQuestion, ShieldOff, ShieldCheck, Download, Printer, PlugZap, ImageOff,
+  HardDrive, ArchiveRestore, DatabaseBackup, Upload, CameraOff,
+} from 'lucide-react';

@@ -3,6 +3,7 @@
 #   bash install.sh --check   what's missing (Xcode tools, Homebrew, Node 24, ffmpeg, Python 3)
 #   bash install.sh --tools   install Node 24 and ffmpeg with Homebrew (no password needed)
 #   bash install.sh           build and install the app (needs hq.config.json: see SETUP.md step 4)
+#   bash install.sh --editing captions, Edit with Claude and noise removal (about 500 MB, no password needed)
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -33,6 +34,7 @@ check() {
 
 case "${1:-}" in
   --check) check; exit $? ;;
+  --editing) exec bash app/hq/scripts/editing-tools.sh ;;
   --tools)
     command -v brew >/dev/null 2>&1 || { echo "Homebrew is missing: see SETUP.md step 2"; exit 3; }
     NODE_MAJOR="$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/')"

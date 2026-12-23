@@ -8,6 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DATA_DIR } from './env.js';
 import { getItem, updateItem, log } from './db.js';
+import { cookLocked } from '../src/lib/platforms.js';
 import { probe } from './media.js';
 import { removedDir } from './removedbin.js';
 
@@ -65,6 +66,7 @@ export async function saveStylePick(slug, id, body, port) {
 async function applyStyle(slug, id, pick, port) {
   const item = getItem(pick.for.card);
   if (!item) return { error: `card ${pick.for.card} not found` };
+  if (['publishing', 'published'].includes(item.stage) || cookLocked(item)) return { error: 'The post on the calendar is already out or in Cook, so its slides stay as they were sent' };
   const style = pick.styles.find((x) => x.key === pick.for.style);
   const kept = (style?.mine || []).filter((x) => !x.removed && x.html);
   if (!kept.length) return { error: 'That style has no slides to put on the post' };
@@ -154,6 +156,7 @@ async function toCard(slug, id, pick, m, edit, port) {
   if (n < 0) return null; // a slide of another style, or one that was removed: not on the post
   const item = getItem(link.card);
   if (!item) return { error: `card ${link.card} not found` };
+  if (['publishing', 'published'].includes(item.stage) || cookLocked(item)) return { error: 'The post on the calendar is already out or in Cook, so its slides stay as they were sent' };
   const media = item.media || [];
   if (media.length !== kept.length) return { error: `The card has ${media.length} slides and Styles has ${kept.length}: not changed, tell Claude` };
   const old = media[n];

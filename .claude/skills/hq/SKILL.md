@@ -37,10 +37,11 @@ The owner taps **Filmed it** when it's done.
 ## Posting
 In the post viewer, the owner has **Schedule** (date and time) and **Post now**.
 - **Through Cook** (Cook connected in Claude): a scheduled post shows as waiting for Cook.
-  1. `hq queue` lists them.
+  1. `hq queue` lists them, each with `Cook: …` (the accounts to send) and `you post: …` (the owner posts those by hand).
   2. Check Cook's scheduled posts first, so nothing goes out twice.
-  3. Send each one with `social_schedule` (or `social_publish` for Post now), using each platform's caption from the card and the cover from `hq cover <id>`.
-  4. Then `hq sent <id> <cook-post-id> --platforms instagram,facebook,…`, and after it's live `hq posted <id> instagram=<url> …`.
+  3. Send each one with `social_schedule` (or `social_publish` for Post now) to the `Cook:` accounts only, with the cover from `hq cover <id>` and each platform's full caption: the card's caption for that platform (`captions[platform]`, else `caption`), then that space's sign-off for the platform (`sig` in `/api/plan/settings`), then the card's `meta.hashtags`, with UTM tags on links to the `utmDomains` sites. That is the same text HQ's Copy caption gives (`fullCaption` in `src/lib/rules.js`).
+  4. Never send a `you post:` account to Cook, even if Cook has it connected.
+  5. Then `hq sent <id> <cook-post-id> --platforms <the Cook: accounts>`, and after it's live `hq posted <id> instagram=<url> …`.
   Never send a post they haven't scheduled.
 - **Straight to Instagram** (their Meta app connected, plus the Cloudflare media host): HQ posts it itself at the time, including trial reels.
 

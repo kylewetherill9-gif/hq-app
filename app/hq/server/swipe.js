@@ -58,7 +58,7 @@ const firstSentence = (t, n = 140) => {
   return s.length > n ? s.slice(0, n).replace(/\s\S*$/, '') + '…' : s;
 };
 const thumbUrl = (f) => (f ? `/swipe-thumbs/${encodeURIComponent(f)}` : null);
-// A post's picture: its cover, streamed from Instagram through HQ, never saved (swipeposter.js).
+// A post's picture: its cover, from HQ's small copy or, the first time, from Instagram (swipeposter.js).
 const picture = (r) => coverUrl(r.code);
 
 export const SLIM = `SELECT p.code, p.url, p.username, p.format, p.posted_at, p.views, p.likes, p.comments, p.shares, p.reach, p.saves,
@@ -263,7 +263,17 @@ export function swipeBoard({ file = 'clients', sort = 'top', format = '', days =
     if (fit) rows = rows.filter((r) => (fits.get(r.username) || []).includes(fit));
     if (saved) rows = rows.filter((r) => r.saved);
     const s = q.trim().toLowerCase();
-    if (s) rows = rows.filter((r) => [r.username, r.caption, r.hook].join(' ').toLowerCase().includes(s));
+    if (s) {
+      // Every word must match somewhere: the caption, the hook and why it worked, its tags, or the account (handle, name, niche).
+      // "@name" matches handles only.
+      const extra = new Map(d.prepare('SELECT code, tags FROM breakdowns').all().map((t) => [t.code, t.tags || '']));
+      const acct = new Map(d.prepare('SELECT username, full_name, niche FROM accounts').all().map((a) => [a.username, `${a.full_name || ''} ${a.niche || ''}`]));
+      const words = s.split(/\s+/).filter(Boolean);
+      rows = rows.filter((r) => {
+        const hay = [r.username, r.caption, r.hook, r.why, extra.get(r.code), acct.get(r.username)].join(' ').toLowerCase();
+        return words.every((w) => (w.startsWith('@') ? (r.username || '').toLowerCase().includes(w.slice(1)) : hay.includes(w)));
+      });
+    }
     // Posts = what accounts do again and again; Viral hits = the spikes. A search or My saves shows both.
     const wonder = wonderTest(d, groups);
     for (const r of rows) r.wonder = wonder(r);

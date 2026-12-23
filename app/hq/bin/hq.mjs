@@ -14,7 +14,8 @@
 //   hq plan <client-slug> plan.json        (one planned post per day; skips days that already have a post)
 //   hq scan                                (re-read the Drive folder)
 //   hq open [id]
-//   hq queue                               (posts you approved in HQ that Claude must still send to Cook)
+//   hq queue                               (posts you approved in HQ that Claude must still send to Cook, with the
+//                                    accounts to send to Cook and the ones you post yourself)
 //   hq sent <id> <cook-post-id> [--platforms instagram,facebook]   (after scheduling it in Cook)
 //   hq posted <id> instagram=https://… facebook=https://… …   (once it's live: card → published with the links)
 //   hq translation <id> <folder> [--label English]   (a French carousel's English slides, same file names: the English
@@ -56,7 +57,7 @@ async function call(p, method = 'GET', body, headers = {}) {
     process.exit(2);
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || data.error) { console.error('HQ error:', data.error || res.statusText); process.exit(1); }
+  if (!res.ok || (data.error && !(data.id && data.stage))) { console.error('HQ error:', data.error || res.statusText); process.exit(1); }
   return data;
 }
 const line = (i) => `${i.id}  ${i.stage.padEnd(10)} ${i.kind.padEnd(9)} ${i.title}${i.media?.length ? `  [${i.media.length} file${i.media.length > 1 ? 's' : ''}]` : ''}`;
@@ -173,7 +174,16 @@ const run = {
     const q = items.filter((i) => ['approved', 'scheduled'].includes(i.stage) && i.meta?.cook?.status === 'waiting')
       .sort((a, b) => (a.scheduled_at || '').localeCompare(b.scheduled_at || ''));
     if (!q.length) return console.log('Nothing waiting for Cook.');
-    for (const i of q) console.log(`${line(i)}  ·  ${i.meta.cook.now ? 'POST NOW' : i.scheduled_at ? 'at ' + new Date(i.scheduled_at).toLocaleString('en-CA') : 'NO DAY SET'}  ·  ${i.client}`);
+    // Which accounts go through Cook and which the owner posts himself (settings.accounts). Read without `call` so an
+    // HQ that hasn't been restarted since the planner arrived still lists its queue.
+    const accounts = await fetch(`${BASE}/api/plan/settings`).then((r) => (r.ok ? r.json() : {})).then((s) => s.accounts || null).catch(() => null);
+    for (const i of q) {
+      const acc = accounts?.[i.client] || {};
+      const list = i.meta?.accounts?.length ? i.meta.accounts : Object.keys(acc);
+      const cook = list.filter((p) => acc[p]?.mode === 'cook'), manual = list.filter((p) => acc[p]?.mode !== 'cook');
+      const where = accounts ? `Cook: ${cook.join(', ') || 'none'}${manual.length ? `  ·  you post: ${manual.join(', ')}` : ''}` : 'Cook accounts unknown: restart HQ';
+      console.log(`${line(i)}  ·  ${i.meta.cook.now ? 'POST NOW' : i.scheduled_at ? 'at ' + new Date(i.scheduled_at).toLocaleString('en-CA') : 'NO DAY SET'}  ·  ${i.client}  ·  ${where}`);
+    }
   },
   async sent() {
     const it = await call(`/api/items/${pos[0]}`);

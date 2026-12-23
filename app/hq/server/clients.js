@@ -7,13 +7,18 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { REPO } from './env.js';
 import { clientsRoot } from './config.js';
-import { db, getSetting, setSetting, listItems, createItem, updateItem, getItem, log, now, newId, changed } from './db.js';
+import { db, getSetting, setSetting, listItems, createItem, updateItem, getItem, log, now, newId, changed, trashItem } from './db.js';
 import { probe, isMedia, VIDEO_EXT, frameThumb, thumbnail } from './media.js';
 import { DATA_DIR } from './env.js';
 import * as IG from './instagram.js';
 import { tidyWeekly, weekStart, roots as weekRoots, PAST } from './weekfolders.js';
+import { claudeBin } from './assist.js';
+import { cookLocked, sentWords } from '../src/lib/platforms.js';
 
-export const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'x', 'threads', 'tiktok', 'youtube', 'pinterest'];
+export const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'linkedin_page', 'x', 'threads', 'tiktok', 'youtube', 'pinterest', 'google'];
+// How each platform is named on a profile's Platforms line. "LinkedIn page" is the company page, not also the
+// personal LinkedIn; "Google Business" is the Google Business Profile.
+const PLATFORM_NAMES = { x: /\bX\b/, linkedin: /linkedin(?!\s+page)/i, linkedin_page: /linkedin\s+page/i, google: /google\s+business/i };
 // Clients don't get their own colours: the chrome stays graphite and their posts carry the colour (DESIGN.md).
 const PALETTE = {};
 const EXTRA = ['#85858B'];
@@ -29,12 +34,14 @@ export function listClients() {
 }
 
 export function parseProfile(slug, i = 0) {
-  const md = fs.readFileSync(path.join(REPO, 'clients', slug, 'profile.md'), 'utf8');
+  // A card whose space folder was renamed or removed must still open: fall back to a bare profile.
+  let md;
+  try { md = fs.readFileSync(path.join(REPO, 'clients', slug, 'profile.md'), 'utf8'); } catch { md = `# ${slug}\n`; }
   const field = (label) => md.match(new RegExp(`\\*\\*${label}[^*]*:\\*\\*[ \\t]*(.+)`, 'i'))?.[1]?.trim() || null;
   const name = md.match(/^#\s+(.+?)(:|$)/m)?.[1]?.trim() || slug;
   // First sentence only: "Instagram, Facebook, LinkedIn, TikTok, YouTube, Pinterest. Their request… No X…"
   let pl = (field('Platforms in package') || field('Platforms') || '').split(/\.\s/)[0].replace(/\bno x\b/gi, '');
-  let platforms = /instagram only/i.test(pl) ? ['instagram'] : PLATFORMS.filter((p) => new RegExp(p === 'x' ? '\\bX\\b' : p, p === 'x' ? '' : 'i').test(pl));
+  let platforms = /instagram only/i.test(pl) ? ['instagram'] : PLATFORMS.filter((p) => (PLATFORM_NAMES[p] || new RegExp(p, 'i')).test(pl));
   if (!platforms.length) platforms = ['instagram'];
   const ig = (md.match(/instagram\.com\/([A-Za-z0-9._]+)/) || [])[1] || null;
   const status = field('Status') || '';
@@ -120,15 +127,75 @@ export function setOnboarding(slug, id, patch) {
   return onboarding(slug);
 }
 
+// ---------- new clients (Settings → Clients) ----------
+// A client is a folder clients/<slug>/ with profile.md. A new one copies clients/_template/ and fills in the
+// "- **Label:**" lines HQ reads, the same as SETUP.md does by hand. Nothing else is created or sent anywhere.
+const PLATFORM_LABEL = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', linkedin_page: 'LinkedIn page', x: 'X', threads: 'Threads', tiktok: 'TikTok', youtube: 'YouTube', pinterest: 'Pinterest', google: 'Google Business' };
+const STATUSES = ['prospect', 'onboarding', 'active', 'paused'];
+const oneLine = (v, max = 200) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, max);
+const setField = (md, label, value) => {
+  const re = new RegExp(`^- \\*\\*${label.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}:\\*\\*.*$`, 'm');
+  return re.test(md) ? md.replace(re, () => `- **${label}:** ${value}`) : md;
+};
+export const slugify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+
+export function createClient(b = {}) {
+  const name = oneLine(b.name, 80);
+  if (!name) return { error: 'Give the client a name' };
+  const slug = slugify(b.slug || name);
+  if (!slug) return { error: 'The name needs a letter or a number' };
+  const dir = path.join(REPO, 'clients');
+  if (fs.existsSync(path.join(dir, slug))) return { error: `There is already a client called ${slug}` };
+  const tpl = path.join(dir, '_template');
+  if (!fs.existsSync(path.join(tpl, 'profile.md'))) return { error: 'clients/_template/profile.md is missing' };
+  const platforms = (Array.isArray(b.platforms) ? b.platforms : []).filter((p) => PLATFORM_LABEL[p]);
+  const handle = oneLine(b.instagram, 60).replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '').replace(/[^A-Za-z0-9._]/g, '');
+  const status = STATUSES.includes(b.status) ? b.status : 'onboarding';
+  const site = oneLine(b.website, 200);
+  let md = fs.readFileSync(path.join(tpl, 'profile.md'), 'utf8')
+    .replace(/^# .*$/m, () => `# ${name}: profile`)
+    .replace(/^> Copy this folder[^\n]*\n\n?/m, '');
+  md = setField(md, 'Name', name);
+  md = setField(md, 'Business name', oneLine(b.business, 120) || name);
+  md = setField(md, 'City / area', oneLine(b.city, 120));
+  md = setField(md, 'What they sell, to whom', oneLine(b.sells, 200));
+  md = setField(md, 'Platforms in package', (platforms.length ? platforms : ['instagram']).map((p) => PLATFORM_LABEL[p]).join(', '));
+  md = setField(md, 'Posts per week', b.postsPerWeek ? String(Math.max(0, Math.min(28, parseInt(b.postsPerWeek) || 0))) : '');
+  md = setField(md, 'Status', status);
+  md = setField(md, 'Website', site ? (/^https?:\/\//i.test(site) ? site : `https://${site}`) : 'https://');
+  md = setField(md, 'Instagram', `https://instagram.com/${handle}`);
+  fs.cpSync(tpl, path.join(dir, slug), { recursive: true });
+  fs.writeFileSync(path.join(dir, slug, 'profile.md'), md);
+  log('owner', 'created', `New client: ${name}${status !== 'active' ? ` (${status})` : ''}`, null, { client: slug });
+  changed('clients');
+  return parseProfile(slug);
+}
+
+// Status lives in profile.md ("- **Status:** onboarding"): prospect → onboarding → active, or paused.
+export function setClientStatus(slug, status) {
+  if (!STATUSES.includes(status)) return { error: 'Status must be prospect, onboarding, active or paused' };
+  const file = path.join(REPO, 'clients', path.basename(slug), 'profile.md');
+  if (!fs.existsSync(file)) return { error: 'No such client' };
+  const md = fs.readFileSync(file, 'utf8');
+  const next = /^- \*\*Status:\*\*.*$/m.test(md) ? md.replace(/^- \*\*Status:\*\*.*$/m, `- **Status:** ${status}`)
+    : md.replace(/^## Basics\s*$/m, (h) => `${h}\n- **Status:** ${status}`);
+  fs.writeFileSync(file, next);
+  changed('clients');
+  return parseProfile(slug);
+}
+
 // Import a month plan: one planned post per day (stage idea, with a date). Days that already have a post are skipped.
 export async function importPlan(slug, entries, { replacePlanned = false } = {}) {
   const items = listItems().filter((i) => i.client === slug);
   let added = 0, skipped = 0;
   for (const e of entries) {
-    const at = new Date(`${e.date}T${e.time || getSetting('default_post_time') || '10:00'}:00`);
+    // Check the date first: a bad date or time must never cost the day's existing card.
+    const hm = String(e.time || getSetting('default_post_time') || '10:00').replace(/^(\d):/, '0$1:');
+    const at = new Date(`${e.date}T${hm}:00`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')) || Number.isNaN(at.getTime())) { skipped++; continue; }
     const sameDay = items.filter((i) => i.scheduled_at && ymd(new Date(i.scheduled_at)) === e.date);
-    if (sameDay.some((i) => !i.meta?.planned || !replacePlanned)) { skipped++; continue; }
-    for (const old of sameDay) db.prepare('DELETE FROM items WHERE id = ?').run(old.id);
+    if (sameDay.some((i) => cookLocked(i) || !i.meta?.planned || !replacePlanned)) { skipped++; continue; } // a post in Cook still goes out: its day is taken
+    for (const old of sameDay) trashItem(old.id); // replaced planned cards go to Recently deleted, not away for good
     const cover = e.cover ? await frameThumb(e.cover, e.coverAt ?? 0.4) : e.coverImage && fs.existsSync(e.coverImage) ? await thumbnail(e.coverImage, { mtime: fs.statSync(e.coverImage).mtimeMs }) : null;
     createItem({
       client: slug, title: e.title, kind: e.kind || 'reel', stage: e.stage || 'idea',
@@ -258,7 +325,8 @@ function dateFrom(name, yearHint) {
   const mon = MONTHS[m[1].toLowerCase()];
   if (yearHint instanceof Date) return new Date(yearHint.getFullYear() + (mon < yearHint.getMonth() ? 1 : 0), mon, +m[2]);
   let y = yearHint || new Date().getFullYear();
-  if (!yearHint && mon > new Date().getMonth() + 2) y -= 1;
+  // No year in the name: pick the year that puts the date near today (Dec → "Jan4" is next January, not last).
+  if (!yearHint) { const cur = new Date().getMonth(); if (mon > cur + 2) y -= 1; else if (mon < cur - 8) y += 1; }
   return new Date(y, mon, +m[2]);
 }
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -460,13 +528,15 @@ export function clientSummary(slug, month) {
   const since = Date.now() - 30 * 864e5;
   const leads = db.prepare('SELECT * FROM leads WHERE client = ? ORDER BY created_at DESC').all(slug);
   const recent = leads.filter((l) => Date.parse(l.created_at) > since);
-  const stats = db.prepare('SELECT * FROM client_stats WHERE client = ? ORDER BY day').all(slug);
+  // The house account's readings are kept in snapshots, every other space's in client_stats.
+  const stats = (slug === IG.HOUSE ? db.prepare('SELECT day, followers FROM snapshots WHERE followers IS NOT NULL ORDER BY day').all() : db.prepare('SELECT * FROM client_stats WHERE client = ? ORDER BY day').all(slug));
   const f30 = stats.filter((s) => Date.parse(s.day) >= since);
   return {
     month: `${y}-${String(m).padStart(2, '0')}`, days, filled,
     bank: items.filter((i) => ['approved', 'review'].includes(i.stage) && !i.scheduled_at).length,
     followers: stats.at(-1)?.followers ?? null,
     newFollowers: f30.length > 1 ? f30.at(-1).followers - f30[0].followers : null,
+    followersOver: f30.length > 1 ? Math.round((Date.parse(f30.at(-1).day) - Date.parse(f30[0].day)) / 864e5) : null,
     followerSeries: stats.slice(-30).map((s) => s.followers),
     leads30: recent.length,
     hot30: recent.filter((l) => ['hot', 'booked'].includes(l.stage)).length,
@@ -512,7 +582,8 @@ export function writeCaptions(id, ask = '', only = null) {
   if (!item) throw new Error('Not found');
   if (writing.has(id)) return;
   const client = parseProfile(item.client);
-  const platforms = only?.length ? client.platforms.filter((p) => only.includes(p)) : client.platforms;
+  const base = item.meta?.accounts?.length ? item.meta.accounts : client.platforms; // the accounts ticked on this post
+  const platforms = only?.length ? base.filter((p) => only.includes(p)) : base;
   if (!platforms.length) return;
   const prompt = [
     `Write social captions for one ${client.name} post. You are in this business's HQ folder.`,
@@ -526,13 +597,24 @@ export function writeCaptions(id, ask = '', only = null) {
   writing.add(id);
   changed('items');
   log('claude', 'writing', `Writing ${platforms.length} caption${platforms.length > 1 ? 's' : ''} for “${item.title}”`, id);
-  const claude = [path.join(process.env.HOME, '.local/bin/claude'), '/usr/local/bin/claude', '/opt/homebrew/bin/claude'].find((p) => fs.existsSync(p)) || 'claude';
+  const claude = claudeBin() || 'claude'; // same lookup as the Claude helpers: CLAUDE_BIN, the usual places, else the desktop app's copy
   const p = spawn(claude, ['-p', prompt, '--output-format', 'json', '--allowedTools', 'Read,Glob,Grep,WebFetch'], { cwd: REPO, env: { ...process.env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => (out += d));
   p.stderr.on('data', (d) => (err += d));
   const timer = setTimeout(() => p.kill('SIGTERM'), 4 * 60e3);
+  // Without an 'error' listener a missing claude binary would crash the whole server.
+  let failed = false;
+  p.on('error', (e) => {
+    if (failed) return;
+    failed = true;
+    clearTimeout(timer);
+    writing.delete(id);
+    log('system', 'failed', `Caption writing failed for “${item.title}”: couldn't start Claude (${e.message})`, id);
+    changed('items');
+  });
   p.on('close', (code) => {
+    if (failed) return;
     clearTimeout(timer);
     writing.delete(id);
     try {
@@ -542,6 +624,8 @@ export function writeCaptions(id, ask = '', only = null) {
       const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
       const caps = Object.fromEntries(Object.entries(json).filter(([k, v]) => PLATFORMS.includes(k) && typeof v === 'string'));
       const cur = getItem(id);
+      for (const k of Object.keys(caps)) if (sentWords(cur, k)) delete caps[k]; // it went to Cook while Claude wrote
+      if (!Object.keys(caps).length) throw new Error('the post went to Cook first, so its words stay as they were sent');
       updateItem(id, { captions: { ...cur.captions, ...caps }, caption: caps.instagram || cur.caption, meta: { ...cur.meta, edited: false, captionsBy: 'claude' } });
       log('claude', 'captions', `Wrote captions for “${item.title}”: ${Object.keys(caps).join(', ')}`, id);
     } catch (e) {

@@ -1,0 +1,126 @@
+/* The post editor's steps (components/Studio.jsx). Reuses styles.css tokens; grey chrome, colour only for warnings and errors. */
+
+/* step nav: sticks to the top of the right column (top = minus the column's padding: Chrome keeps sticky inside it), ticks when a step is done, tap scrolls */
+.st-nav { position: sticky; top: -20px; z-index: 3; flex: none; display: flex; gap: 4px; margin: -20px -24px 0; padding: 12px 24px 8px; background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.st-nav::-webkit-scrollbar { display: none; }
+.st-nav button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 4px; border-radius: var(--r-sm); font-size: 12px; color: var(--text-3); white-space: nowrap; flex: none; transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.st-nav button:hover { color: var(--text); background: var(--raised); }
+.st-nav button.done { color: var(--text-2); }
+.st-n { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; font-family: var(--mono); font-size: 11px; color: var(--text-2); background: var(--raised); }
+.st-nav button.done .st-n, .st-n.done { background: var(--accent); color: var(--on-accent); }
+
+/* a step */
+.st-step { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 56px; padding-top: 4px; }
+.st-step + .st-step { border-top: 1px solid var(--line); padding-top: 20px; }
+.st-h { display: flex; align-items: center; gap: 10px; font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: -0.01em; }
+.st-small { font-size: 12.5px; line-height: 18px; }
+.label .st-small { font-weight: 400; margin-left: 4px; }
+.st-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.st-col { display: flex; flex-direction: column; gap: 8px; }
+.st-mono { font-family: var(--mono); font-size: 12.5px; }
+.st-pre { white-space: pre-wrap; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); margin: 0; max-height: 320px; overflow-y: auto; }
+.st-list { margin: 4px 0 0 18px; font-size: 12.5px; line-height: 18px; color: var(--text-2); display: flex; flex-direction: column; gap: 2px; }
+
+/* Claude lines and result cards */
+.st-quiet { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-3); }
+.st-quiet.bad { color: var(--bad); }
+.st-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--deep); border: 1px solid var(--line); }
+.st-card-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+.st-hook { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.st-hook .chip { margin-top: 1px; flex: none; }
+.st-hook .btn { flex: none; }
+.st-verdict { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--text); }
+.st-verdict.warn { color: var(--warn); } .st-verdict.bad { color: var(--bad); }
+
+/* lint under the hook */
+.st-lint { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.st-lint div { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; line-height: 18px; }
+.st-lint div svg { flex: none; margin-top: 2px; }
+.st-lint .bad { color: var(--bad); } .st-lint .warn { color: var(--warn); }
+
+/* score gauge */
+.st-score { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border-radius: var(--r-md); background: var(--deep); border: 1px solid var(--line); }
+.st-gauge { position: relative; width: 56px; height: 56px; flex: none; color: var(--text-2); }
+.st-gauge.low { color: var(--warn); }
+.st-gauge b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--mono); font-size: 16px; font-weight: 500; color: var(--text); }
+
+/* Claude ask row (script) */
+.st-ask { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.st-ask .input { flex: 1; min-width: 180px; height: 32px; }
+
+/* accounts and repurpose checklists */
+.st-drafted { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 10px; background: var(--raised); font-size: 13px; line-height: 18px; color: var(--text-2); }
+.st-drafted > svg { flex: none; }
+.st-drafted .btn { flex: none; }
+.st-accs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
+.st-acc { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: var(--r); background: var(--deep); border: 1px solid var(--line); font-size: 13px; color: var(--text-2); cursor: pointer; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.st-acc:hover { color: var(--text); }
+.st-acc.on { color: var(--text); border-color: var(--line-2); }
+.st-acc input { accent-color: var(--accent); width: 15px; height: 15px; flex: none; margin: 0; }
+.st-pick { width: auto; min-width: 0; flex: 1 1 160px; height: 32px; padding: 0 8px; font-size: 13px; }
+
+/* per-account preview cards */
+.st-prev { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.st-pcard { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-md); background: var(--deep); border: 1px solid var(--line); min-width: 0; }
+.st-pcard-h { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.st-pcard-h b { font-weight: 500; }
+.st-pcard-b { font-size: 13px; line-height: 19px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-more { color: var(--text-3); font-size: 13px; padding: 0 2px; }
+.st-more:hover { color: var(--text); }
+.st-warn { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 16px; color: var(--warn); }
+.st-warn svg { flex: none; margin-top: 1px; }
+
+/* publish card extras */
+.st-times { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.st-times > .st-small { margin-right: 4px; }
+.st-time { cursor: pointer; height: 28px; font-family: var(--mono); font-weight: 400; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.st-time:hover { background: var(--hover); color: var(--text); }
+.st-time i { font-style: normal; font-family: var(--font); font-size: 11px; color: var(--text-3); }
+.st-manual { display: flex; flex-direction: column; gap: 6px; }
+.st-mrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: var(--r); background: var(--panel); border: 1px solid var(--line); font-size: 13px; }
+.st-mrow b { font-weight: 500; }
+.st-mrow .grow { min-width: 160px; }
+
+/* results */
+.st-results { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.st-results label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-3); }
+.st-linked { display: flex; flex-direction: column; gap: 4px; }
+.st-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 10px; border-radius: var(--r); background: var(--raised); color: var(--text-2); font-size: 13px; text-align: left; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.st-link:hover { background: var(--hover); color: var(--text); }
+
+/* the Undo toast sits above the app's own toasts */
+.st-undo { bottom: 72px; }
+.st-undo .toast { padding-right: 6px; }
+
+@media (max-width: 720px) {
+  .st-two { grid-template-columns: 1fr; }
+  .st-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-accs, .st-prev { grid-template-columns: 1fr; }
+  .st-undo { bottom: calc(80px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); }
+  .st-undo .toast { height: auto; min-height: 40px; }
+}
+
+/* Ask Claude: a free-text request about the post, with proposed changes to apply one by one or all at once */
+.st-askc { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-md); border: 1px solid var(--line); }
+.st-askc-h { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--text); }
+.st-askc-in { display: flex; gap: 8px; align-items: flex-end; }
+.st-askc-in .textarea { flex: 1; min-height: 44px; resize: vertical; }
+.st-try { cursor: pointer; font-size: 12px; }
+.st-askc-you { font-size: 12.5px; line-height: 18px; color: var(--text-2); }
+.st-askc-reply { font-size: 13.5px; line-height: 20px; white-space: pre-wrap; color: var(--text); }
+.st-change { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.st-change-h { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.st-change-now { font-size: 12px; line-height: 17px; color: var(--text-3); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.st-change-now span { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
+.st-change-new { color: var(--text); font-family: inherit; font-size: 13px; line-height: 19px; }
+.st-change-new.code { font-family: var(--mono); font-size: 12px; line-height: 18px; }
+.st-change.on .st-change-new { color: var(--text-3); }
+@media (max-width: 720px) {
+  .st-askc-in { flex-direction: column; align-items: stretch; }
+}
+
+/* Trim opens full screen (styles/trim.css); this is its button on the post, and the bar of a clip being made */
+.ve-open { align-self: flex-start; }
+.ve-busy { display: flex; flex-direction: column; gap: 6px; }
+.ve-bar { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.ve-bar i { display: block; height: 100%; background: var(--accent); transition: width 400ms var(--ease); }

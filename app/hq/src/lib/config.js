@@ -2,6 +2,7 @@
 export const cfg = () => window.HQ || { appName: 'HQ', house: {}, owner: {}, clientsLabel: 'Clients', features: {} };
 export const appName = () => cfg().appName || 'HQ';
 export const houseName = () => cfg().house?.name || 'Me';
+export const houseSlug = () => cfg().house?.slug || 'my-business';
 export const houseShort = () => houseName().split(' ')[0];
 export const clientsLabel = () => cfg().clientsLabel || 'Clients';
 export const on = (feature) => !!cfg().features?.[feature];
