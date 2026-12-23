@@ -28,10 +28,7 @@
     "planner": true,
     "insights": true,
     "edits": false,
-    "reelMaker": false,
-    "videoLab": false,
     "stylePicks": false,
-    "photos": false,
     "bench": false,
     "remix": false
   }

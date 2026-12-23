@@ -23,11 +23,11 @@ const DEFAULTS = {
   internalFolder: 'Internal (not shared)',
   musicFolder: '',
   reelWork: '', // the folder with each reel's <name>.sh + <name>.ass, so Edit with Claude can rebuild it (server/reelrecipe.js)
-  // Kept simple on purpose: Home, Scripts, Inbox and the Swipe file. Switch any other screen on with true.
+  // The screens in the sidebar, besides Home. Switch one off with false.
   features: {
     swipe: true, scripts: true, inbox: true,
-    pipeline: false, planner: false, insights: false,
-    edits: false, reelMaker: false, videoLab: false, stylePicks: false, photos: false, bench: false, remix: false,
+    pipeline: true, planner: true, insights: true,
+    edits: false, stylePicks: false, bench: false, remix: false,
   },
 };
 

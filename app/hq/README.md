@@ -18,7 +18,7 @@ The Mac app in the Dock: every post you and Claude make, in one place to watch, 
 | **Review mode** | `#/review` (`hq review` or the Review button): the posts that need you, one after another, with Approve · next |
 | **Post editor** | Media, one tab per platform with its caption, Write with Claude, pre-flight checks, Schedule, Post now, trial reel switch |
 
-Off by default (switch on in `hq.config.json` → `features`, then `hq restart`): Photos, Reel maker, Video lab, Edits.
+Off by default (switch on in `hq.config.json` → `features`, then `hq restart`): Edits, for people who have the Edits app.
 
 ## Where things come from
 - **Settings:** `../../hq.config.json` (name, port, your own account, niche, content folder, screens). Read by `server/config.js`.
