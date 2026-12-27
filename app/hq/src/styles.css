@@ -1715,6 +1715,38 @@ select.input.set-status { width: 132px; flex: none; height: 32px; padding: 0 8px
 .set-menu a:first-child { border-top: 0; } .set-menu a:active { background: var(--raised); }
 .set-menu a > svg:first-child { flex: none; color: var(--text-2); } .set-menu .set-l { flex: 1; }
 .set-back { display: inline-flex; align-items: center; gap: 2px; height: 44px; margin: -12px 0 0 -6px; padding-right: 12px; font-size: 16px; color: var(--text-2); }
+/* Settings → Software Update (Updates.jsx) and Account and sharing (Sharing.jsx). */
+.set-new, .sgear-new { background: var(--accent); }
+.set-new { flex: none; margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; color: var(--on-accent); font-size: 11px; line-height: 18px; font-weight: 500; text-align: center; }
+.sgear { position: relative; } .sgear-new { position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; }
+.up-now { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.up-ic { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--r-md); background: var(--raised); color: var(--good); } .up-ic.new { color: var(--text); }
+.up-now b { font-size: 16px; line-height: 22px; }
+.up-say { margin-top: 16px; padding: 10px 14px; border-radius: var(--r); background: var(--deep); border: 1px solid var(--line); font-size: 13px; line-height: 19px; color: var(--text-2); overflow-wrap: anywhere; }
+.up-say b { font-weight: 500; color: var(--text); } .up-say.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); } .up-say .btn { display: flex; margin-top: 10px; }
+.up-rel { margin-top: 20px; display: flex; flex-direction: column; gap: 2px; } .up-rel > b { font-weight: 500; } .up-rel > span { font-size: 13px; color: var(--text-3); }
+.up-notes { margin: 8px 0 0; padding-left: 18px; list-style: disc; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); line-height: 20px; } .up-notes ::marker { color: var(--text-3); }
+.shr-form .seg { width: max-content; max-width: 100%; }
+.shr-wrong, .shr-bad, .set-l .shr-bad { color: var(--bad); } .shr-wrong { font-size: 13px; line-height: 19px; }
+.shr-none { font-size: 13px; line-height: 19px; }
+.shr-code-in:not(:placeholder-shown) { font-family: var(--mono); text-transform: uppercase; }
+.shr-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 20px; }
+.shr-line { display: flex; align-items: center; gap: 8px; } .shr-line .input { min-width: 0; flex: 1; } .shr-line .btn { flex: none; height: 36px; }
+.shr-b { align-items: stretch; gap: 20px; display: flex; flex-direction: column; }
+.shr-b > .btn { align-self: flex-start; margin-left: -12px; }
+.set-body .up-auto { width: 100%; text-align: left; flex-wrap: nowrap; }
+.shr-people { display: flex; flex-direction: column; }
+.shr-p { display: flex; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--line); } .shr-p:first-child { border-top: 0; } .shr-p .cav { flex: none; }
+.shr-wait { width: 28px; height: 28px; color: var(--text-3); }
+.shr-role { flex: none; font-size: 13px; }
+.shr-inv { display: grid; grid-template-columns: minmax(0, 1fr) 132px auto; gap: 8px 12px; align-items: end; } .shr-inv.two { grid-template-columns: minmax(0, 1fr) auto; } .shr-inv .btn { height: 36px; } .shr-inv .lib-help { grid-column: 1 / -1; margin: 0; }
+.shr-code { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 14px 16px; border-radius: var(--r-md); background: var(--deep); border: 1px solid var(--line); }
+.shr-code > b { font-size: 17px; font-weight: 500; letter-spacing: 0.04em; user-select: all; } .shr-code > span:last-child { width: 100%; font-size: 13px; color: var(--text-3); }
+@media (max-width: 720px) {
+  .shr-add { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .shr-inv { grid-template-columns: minmax(0, 1fr) 120px; } .shr-inv:not(.two) .btn { grid-column: 1 / -1; }
+  .shr-p .set-status { width: 104px !important; }
+}
 /* One slider look for the whole app (class range). */
 .range { -webkit-appearance: none; appearance: none; height: 28px; margin: 0; background: transparent; cursor: pointer; }
 .range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line-2); }

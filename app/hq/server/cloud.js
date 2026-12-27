@@ -108,7 +108,7 @@ export async function signIn({ email, password: pass, code } = {}) {
 }
 export async function signUp(b = {}) {
   await account({ do: 'signup', code: b.code, email: b.email, name: b.name, password: b.password });
-  return signIn(b);
+  return signIn({ email: b.email, password: b.password }); // the code is used up by now
 }
 export async function newPassword(b = {}) {
   await account({ do: 'reset', code: b.code, email: b.email, password: b.password });

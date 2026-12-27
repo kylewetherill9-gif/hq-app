@@ -20,7 +20,7 @@ export function updateStatus() {
     version: VERSION, latest, history: HISTORY.slice(0, 10), clone: isClone(), auto: !!getSetting('auto_update'),
     checkedAt: s.checkedAt || null, looking: !!looking, lookError,
     status: cut ? 'failed' : s.status || 'idle', step: cut ? null : s.step || null,
-    error: cut ? 'The update was cut off. Press Update now to try again.' : s.status === 'failed' ? s.error : null,
+    failure: cut ? 'The update was cut off. Press Update now to try again.' : s.status === 'failed' ? s.error : null,
     done: s.status === 'done' && s.to === VERSION ? { at: s.doneAt, clashed: s.clashed || [], patch: s.patch || null } : null,
   };
 }

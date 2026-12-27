@@ -98,7 +98,7 @@ try {
   ok('Ann shares her business', r.spaces?.[0]?.role === 'owner' && r.spaces[0].postsHere, r);
   const invite = async (role) => (await ann.api('/api/cloud/spaces/biz/invite', 'POST', { role, note: role })).code;
   r = await bo.api('/api/cloud/signup', 'POST', { code: await invite('editor'), email: bo.email, name: 'Bo', password: bo.pass });
-  ok('Bo joins with one code that also makes his account', r.spaces?.[0]?.role === 'editor', r);
+  ok('Bo joins with one code that also makes his account', r.spaces?.[0]?.role === 'editor' && !r.note, r);
   r = await cy.api('/api/cloud/signup', 'POST', { code: await invite('viewer'), email: cy.email, name: 'Cy', password: cy.pass });
   ok('Cy joins as a viewer', r.spaces?.[0]?.role === 'viewer', r);
   const slug = (await bo.api('/api/cloud')).spaces[0].slug;

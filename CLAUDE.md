@@ -25,5 +25,17 @@
 ## Screens
 On by default: **Home**, **Scripts** (talking-video scripts), **Inbox** (Instagram DMs and comments), **Trending** (`#/swipe`: the best posts in their niche), **Pipeline**, **Planner**, **Insights**, plus one tab per client or brand. Others can be switched on in `hq.config.json` → `features`: `edits` (only with the Edits app). Then `hq restart`.
 
+## Software Update
+New versions arrive through git: HQ looks at this repo's branch every 3 hours and shows them in Settings → Software Update (`hq update-app` does the same from here, `--check` only looks). The owner's posts, config and own code changes stay. Code changes that clash with a new version are kept in `app/hq/data/`, never thrown away.
+
+**Only for the person who sends HQ out:** commits on `main` don't reach anyone until they are shipped. "Ship this update" means: `node app/hq/bin/ship.mjs --title "…" --note "…" --dry`, show them the notes, and run it without `--dry` only after they say yes. It reaches everyone who has HQ, on Mac and Windows.
+
+## Logins and shared spaces
+Settings → Account and sharing. A space (one client or brand) can be shared; its posts, files, `profile.md`, account list and posting slots stay the same on everyone's computer (`app/hq/server/cloud.js`, database rules in `cloud/schema.sql`).
+- **One computer posts for each shared space.** Never work around that, or a post goes out twice.
+- Roles: owner, manager, editor, viewer. Editors can't approve or schedule.
+- Not shared: the Inbox, leads, week files in `clients/<slug>/weeks/`, and every token and password.
+- Never make, show or send an invite code unless the owner asks for it.
+
 ## Trending (the swipe file)
 `scripts/swipe/daily.sh` runs every night (`scripts/swipe/install-nightly.sh`). It reads the accounts in `swipe/watchlist.md` through Treg and scores each post against that account's usual numbers. When you plan new posts, start from what's rising there: open HQ → Swipe file, or read `swipe/` and `app/hq/data/swipe.db`.
