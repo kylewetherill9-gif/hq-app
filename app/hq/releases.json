@@ -1,0 +1,13 @@
+[
+  {
+    "version": "1.1.0",
+    "date": "2026-12-27",
+    "title": "Software Update, logins and shared spaces",
+    "notes": [
+      "New versions of HQ now arrive in Settings → Software Update. One button installs them.",
+      "Sign in with an invite code (Settings → Account and sharing). HQ still works without signing in.",
+      "Share a space with other people. Each person signs in with their own login and picks up the same posts, files, brand profile and account list.",
+      "One computer does the posting for each shared space, so nothing goes out twice."
+    ]
+  }
+]

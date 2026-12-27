@@ -123,6 +123,8 @@ export function news(limit = 20) {
 }
 
 // ---- items ----
+// Shared spaces (shared.js) say here who may change a post. Each throws when they may not.
+export const guard = { create: null, update: null, trash: null };
 const ITEM_FIELDS = ['title', 'kind', 'stage', 'pillar', 'hook', 'caption', 'script', 'notes', 'media', 'source_dir', 'trial',
   'trial_strategy', 'share_to_feed', 'scheduled_at', 'published_at', 'ig_media_id', 'permalink', 'error', 'created_by', 'sort',
   'client', 'captions', 'meta'];
@@ -141,6 +143,7 @@ export function createItem(data) {
   const id = data.id || newId();
   if (data.title) data = { ...data, title: oneLine(data.title) };
   const row = { title: 'Untitled', kind: 'reel', stage: 'idea', media: [], created_by: 'owner', sort: Date.now(), client: HOUSE, ...data };
+  guard.create?.(row);
   const cols = ['id', 'created_at', 'updated_at', ...ITEM_FIELDS.filter((f) => row[f] !== undefined)];
   const vals = [id, now(), now(), ...ITEM_FIELDS.filter((f) => row[f] !== undefined).map((f) => encode(f, row[f]))];
   db.prepare(`INSERT INTO items(${cols.join(',')}) VALUES(${cols.map(() => '?').join(',')})`).run(...vals);
@@ -159,8 +162,10 @@ function asSent(id, patch) {
   if ('caption' in out && sentWords(cur, 'instagram')) delete out.caption;
   return out;
 }
-export function updateItem(id, given) {
-  const patch = asSent(id, given);
+// raw: from the cloud, where the words were checked already on the computer that changed them.
+export function updateItem(id, given, { raw = false } = {}) {
+  guard.update?.(id, given);
+  const patch = raw ? { ...given } : asSent(id, given);
   if (typeof patch.title === 'string') patch.title = oneLine(patch.title);
   const keys = Object.keys(patch).filter((k) => ITEM_FIELDS.includes(k));
   if (!keys.length) return getItem(id);
@@ -170,6 +175,7 @@ export function updateItem(id, given) {
   return getItem(id);
 }
 export function deleteItem(id) {
+  guard.trash?.(id);
   db.prepare('DELETE FROM items WHERE id = ?').run(id);
   changed('items');
 }
@@ -187,6 +193,7 @@ const itemCols = () => db.prepare('PRAGMA table_info(items)').all().map((c) => c
 export function trashItem(id) {
   const raw = db.prepare('SELECT * FROM items WHERE id = ?').get(id);
   if (!raw) return null;
+  guard.trash?.(id);
   db.exec('BEGIN');
   try {
     db.prepare('INSERT OR REPLACE INTO trash(id, title, client, kind, stage, scheduled_at, row, deleted_at) VALUES(?,?,?,?,?,?,?,?)')

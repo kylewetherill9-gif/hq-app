@@ -12,6 +12,7 @@ import { isDataless } from './media.js';
 import { planSettings } from './plan.js';
 import { fullCaption } from '../src/lib/rules.js';
 import { PLATFORM } from '../src/lib/platforms.js';
+import { postsHere } from './shared.js';
 
 const BASE = () => env('COOK_API_URL', 'https://in.trycook.ai/v1');
 const MAP_FILE = path.join(REPO, 'cook-accounts.json');
@@ -214,6 +215,7 @@ export async function send(id, { coverFile } = {}) {
   const done = (cook, extra = {}) => updateItem(id, { ...extra, meta: { ...(getItem(id).meta || {}), cook: { ...(getItem(id).meta?.cook || {}), ...cook } } });
   try {
     if (!item) throw new Error('No such post');
+    if (!postsHere(item.client)) throw new Error('Another computer posts for this shared space');
     const settings = planSettings();
     const acc = settings.accounts?.[item.client] || {};
     const plats = (item.meta?.accounts?.length ? item.meta.accounts : Object.keys(acc)).filter((p) => acc[p]?.mode === 'cook');
@@ -325,7 +327,7 @@ function outcome(row, accountId) {
 
 // The posts to ask about: in Cook and not live yet, or live with a platform still to answer (for two days).
 export function watched(items = listItems()) {
-  return items.filter((i) => ['sent', 'approve'].includes(i.meta?.cook?.status) && i.meta.cook.platforms?.length && (
+  return items.filter((i) => postsHere(i.client) && ['sent', 'approve'].includes(i.meta?.cook?.status) && i.meta.cook.platforms?.length && (
     i.stage === 'scheduled'
     || (i.stage === 'published' && i.published_at && Date.now() - Date.parse(i.published_at) < 48 * 3600e3
       && Object.values(i.meta.cook.live || {}).some((x) => x.status === 'waiting'))));

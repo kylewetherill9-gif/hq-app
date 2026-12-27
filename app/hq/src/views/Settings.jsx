@@ -8,6 +8,8 @@ import { AccountSpaces, CookAccount, GeneralPrefs } from './Connect.jsx';
 import Alerts from '../components/Alerts.jsx';
 import { ClientAv } from './Clients.jsx';
 import { OnboardingTab } from './Workspace.jsx';
+import Updates from './Updates.jsx';
+import Sharing from './Sharing.jsx';
 import { PERSONAL } from '../components/SpaceSwitch.jsx';
 import { FILES } from '../lib/keys.js';
 
@@ -18,13 +20,18 @@ import { FILES } from '../lib/keys.js';
 export const SECTIONS = [
   { id: 'general', label: 'General', icon: 'Settings', sub: 'Theme, phone alerts and posting time' },
   { id: 'accounts', label: 'Accounts', icon: 'Link', sub: 'Each space’s logins. Green works, red needs a step' },
-  { id: 'clients', get label() { return clientsLabel(); }, icon: 'Users', sub: 'Your brands and clients' },
+  { id: 'clients', get label() { return clientsLabel(); }, icon: 'Building2', sub: 'Your brands and clients' },
   { id: 'planner', label: 'Planner', icon: 'CalendarDays', sub: 'Posting times, your own dates and evergreen posts' },
   { id: 'captions', label: 'Captions', icon: 'Hash', sub: 'Saved hashtags, signatures and link tracking' },
+  { id: 'sharing', label: 'Account and sharing', icon: 'Users', sub: 'Your login, and spaces you work on with others' },
   { id: 'data', label: 'Data', icon: 'DatabaseBackup', sub: 'Recently deleted posts, backups and disk space' },
+  { id: 'update', label: 'Software Update', icon: 'Download', sub: 'New versions, and what changed' },
 ];
 
+const Dot = ({ id, isNew }) => (id === 'update' && isNew ? <span className="set-new" title="A new version is ready" aria-label="A new version is ready">1</span> : null);
+
 export default function Settings({ section, dash, query, clients, openItem, editItem, theme, setTheme }) {
+  const isNew = !!useLive('/api/update').data?.latest;
   const cur = SECTIONS.find((s) => s.id === section) || SECTIONS[0];
   // On a phone it's a list like the iPhone's own Settings: a tap opens a section, Settings at the top goes back.
   const phone = useNarrow('(max-width: 720px)');
@@ -32,7 +39,7 @@ export default function Settings({ section, dash, query, clients, openItem, edit
     <div className="page set-page">
       <h1 className="set-title">Settings</h1>
       <nav className="set-menu" aria-label="Settings sections">
-        {SECTIONS.map((s) => <a key={s.id} href={`#/settings/${s.id}`}><Icon name={s.icon} size={18} /><span className="set-l"><b>{s.label}</b><span>{s.sub}</span></span><Icon name="ChevronRight" size={16} className="set-chev" /></a>)}
+        {SECTIONS.map((s) => <a key={s.id} href={`#/settings/${s.id}`}><Icon name={s.icon} size={18} /><span className="set-l"><b>{s.label}</b><span>{s.sub}</span></span><Dot id={s.id} isNew={isNew} /><Icon name="ChevronRight" size={16} className="set-chev" /></a>)}
       </nav>
     </div>
   );
@@ -42,7 +49,7 @@ export default function Settings({ section, dash, query, clients, openItem, edit
       <div className="set">
         {!phone && <nav className="set-nav" aria-label="Settings sections">
           {SECTIONS.map((s) => (
-            <a key={s.id} href={`#/settings/${s.id}`} className={s.id === cur.id ? 'on' : ''} aria-current={s.id === cur.id ? 'page' : undefined}>{s.label}</a>
+            <a key={s.id} href={`#/settings/${s.id}`} className={s.id === cur.id ? 'on' : ''} aria-current={s.id === cur.id ? 'page' : undefined}>{s.label}<Dot id={s.id} isNew={isNew} /></a>
           ))}
         </nav>}
         <div className="set-body" key={cur.id}>
@@ -56,6 +63,8 @@ export default function Settings({ section, dash, query, clients, openItem, edit
           {cur.id === 'clients' && <ClientsSettings clients={clients} query={query} />}
           {cur.id === 'planner' && <PlanPrefs clients={clients} openItem={openItem} editItem={editItem} only={['slots', 'dates', 'times', 'evergreen']} />}
           {cur.id === 'captions' && <PlanPrefs clients={clients} only={['sets', 'sig', 'links']} />}
+          {cur.id === 'sharing' && <Sharing clients={clients} />}
+          {cur.id === 'update' && <Updates />}
           {cur.id === 'data' && <><RecentlyDeleted clients={clients} /><Backups /></>}
         </div>
       </div>
