@@ -25,11 +25,13 @@
 //   hq check <id> | --client <slug> [--day 2026-11-28] [--all]   (pre-flight: your rules as checks; exit 1 if any ✗)
 //   hq restart [--open]                   (after ANY change to HQ: builds what changed, restarts the server and
 //                                    reopens the app on the page you were on, so you never have to quit it yourself)
+//   hq update-app [--check]              (Software Update: puts the newest HQ on this computer, or only says if there is one)
 //   hq review [--day 2026-11-25] [--client jo-smith]   (brings the HQ app forward on Review mode: today's posts
 //                                    one by one with Approve · next and Edits buttons; nothing is approved for you)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { CONFIG, PORT } from '../server/config.js';
 
 const BASE = process.env.HQ_URL || `http://127.0.0.1:${PORT}`;
@@ -201,6 +203,11 @@ const run = {
   restart() {
     const script = new URL('./restart.sh', import.meta.url).pathname;
     try { execFileSync('bash', [script, ...(opt.open ? ['--open'] : [])], { stdio: 'inherit' }); } catch { process.exit(1); }
+  },
+  'update-app'() {
+    const script = opt.check ? ['--input-type=module', '-e', `import { lookUp, localVersion } from ${JSON.stringify(new URL('../server/release.js', import.meta.url).href)}; const f = await lookUp(); console.log(f.releases.length ? 'HQ ' + f.version + ' is out (this is ' + localVersion() + ')\\n' + f.releases.flatMap((r) => r.notes.map((n) => '  · ' + n)).join('\\n') : 'HQ ' + localVersion() + ' is the newest version');`]
+      : [fileURLToPath(new URL('../scripts/update.mjs', import.meta.url))];
+    try { execFileSync(process.execPath, script, { stdio: 'inherit' }); } catch { process.exit(1); }
   },
   async open() { execFileSync('open', [`${BASE.replace('127.0.0.1', 'localhost')}/#/today${pos[0] ? '?item=' + pos[0] : ''}`]); },
 };

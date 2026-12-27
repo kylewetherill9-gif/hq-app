@@ -23,6 +23,7 @@ import * as Cook from './cook.js';
 import * as Push from './push.js';
 import { backupNow, backupStatus, revealBackups, startBackups } from './backup.js';
 import { syncAll, startSync } from './sync.js';
+import { version, updateStatus, lookForUpdate, startUpdate, setAuto, startUpdates } from './update.js';
 import * as Inbox from './inbox.js';
 import * as FB from './facebook.js';
 import * as YT from './youtube.js';
@@ -72,6 +73,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const pageFiles = () => (fs.readFileSync(path.join(DIST, 'index.html'), 'utf8').match(/<(script|link)[^>]*>/g) || []).filter((t) => /<script|rel="stylesheet"/.test(t)).map((t) => t.match(/(?:src|href)="(\/assets\/[^"]+)"/)?.[1]).filter(Boolean).sort().join();
 
 // ---------- helpers ----------
+let windows = 0; // HQ windows open right now (their live lines)
 const send = (res, code, body) => {
   const head = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, text = JSON.stringify(body) ?? 'null', req = res.req;
   if (code === 200 && req?.method === 'GET') {
@@ -257,7 +259,7 @@ const on = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + p
 
 on('GET', '/api/dashboard', () => dashboard());
 // The app's name, your own account, the label for clients and which screens are on (hq.config.json; no secrets).
-on('GET', '/api/config', () => ({ ...publicConfig(), siteCheck: fs.existsSync(path.join(REPO_ROOT, 'scripts', 'listings-check.py')) }));
+on('GET', '/api/config', () => ({ ...publicConfig(), version: version(), siteCheck: fs.existsSync(path.join(REPO_ROOT, 'scripts', 'listings-check.py')) }));
 // Every file of the build, for a phone to keep (it opens HQ with no connection).
 on('GET', '/api/shell', () => ({ files: fs.readdirSync(path.join(DIST, 'assets')).map((f) => `/assets/${f}`) }));
 // A screen that broke in the app (components/ui.jsx Safe): one line in the log, at most 30 an hour.
@@ -1421,6 +1423,12 @@ on('POST', '/api/connect/google/disconnect', async () => {
   return r;
 });
 // Backups (server/backup.js): a daily copy of hq.db and the config files in data/backups, newest 14 kept.
+// Software Update (server/update.js). Only the owner's screen or `hq update` starts one.
+on('GET', '/api/update', () => updateStatus());
+on('POST', '/api/update/check', async () => { await lookForUpdate(); return updateStatus(); });
+on('POST', '/api/update', (_, req) => startUpdate(req.headers['x-hq-ui'] === 'owner' ? 'owner' : 'claude'));
+on('PATCH', '/api/update', async (_, req) => setAuto((await readJson(req)).auto));
+
 on('GET', '/api/backups', () => backupStatus());
 on('POST', '/api/backups', async (_, req) => {
   if (req.headers['x-hq-ui'] !== 'owner') return { error: 'Only from the HQ app, by the owner.' };
@@ -1503,9 +1511,9 @@ const server = http.createServer(async (req, res) => {
       // Tell the window which UI build is live; after a rebuild + restart it sees a new one and reloads itself.
       try { res.write(`data: ${JSON.stringify({ what: 'hello', build: String(fs.statSync(path.join(DIST, 'index.html')).mtimeMs), files: pageFiles() })}\n\n`); } catch {}
       const fn = (what) => res.write(`data: ${JSON.stringify({ what, at: now() })}\n\n`);
-      bus.on('change', fn);
+      bus.on('change', fn); windows++;
       const ping = setInterval(() => res.write(': ping\n\n'), 25e3);
-      req.on('close', () => { bus.off('change', fn); clearInterval(ping); });
+      req.on('close', () => { bus.off('change', fn); windows--; clearInterval(ping); });
       return;
     }
     if (p === '/auth/instagram/start') {
@@ -1681,6 +1689,7 @@ process.on('unhandledRejection', (e) => { console.error('unhandled rejection', e
 server.requestTimeout = 0; // a long take over a slow connection takes more than Node's 5 minutes; only this Mac and the tailnet can reach HQ
 server.listen(PORT, '127.0.0.1', async () => {
   console.log(`${CONFIG.appName} → http://localhost:${PORT}`);
+  if (process.env.HQ_TRIAL) return; // the updater's trial start (scripts/update.mjs): it only has to answer
   setSetting('server_started', now());
   // Recover anything stuck mid-publish from a previous run.
   for (const i of listItems().filter((x) => x.stage === 'publishing')) updateItem(i.id, { stage: 'failed', error: 'HQ restarted while publishing. Check Instagram before retrying.' });
@@ -1707,6 +1716,7 @@ server.listen(PORT, '127.0.0.1', async () => {
   setInterval(() => Inbox.runAutoRules().catch((e) => console.error('auto-replies', e.message)), 60e3);
   setTimeout(() => Inbox.snapshotAccount().catch(() => {}), 30e3);
   setInterval(() => Inbox.snapshotAccount().catch(() => {}), 6 * 3600e3);
+  startUpdates(() => windows);
   startBackups((e) => { if (e) { console.error('backup', e.message); log('system', 'failed', `Daily backup failed: ${e.message}`); } });
   // Recently deleted: posts older than TRASH_DAYS go for good (with HQ's own copies of their files).
   const purge = () => { trimCovers().catch(() => {}); try { const g = purgeOldTrash(); if (g.length) log('system', 'deleted', `Cleared ${g.length} post${g.length === 1 ? '' : 's'} deleted over ${TRASH_DAYS} days ago`); } catch (e) { console.error('trash', e.message); } };
