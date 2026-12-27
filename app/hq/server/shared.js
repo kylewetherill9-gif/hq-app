@@ -40,7 +40,8 @@ const META = ['accounts', 'cook', 'via', 'posts', 'postedVia', 'handPosts', 'han
   'coverReuseOk', 'format', 'url', 'link', 'ref', 'fromSwipe', 'talking', 'scriptDay', 'score', 'review', 'results', 'variants', 'evergreen', 'xImages', 'music', 'edited', 'parent',
   'listing', 'campaign', 'credit', 'ending', 'onScreen', 'pillar', 'backToBack', 'checksOk', 'captionsBy', 'compare'];
 const HOME = os.homedir();
-const local = (text) => text.includes(HOME) || text.includes(DATA_DIR) || text.includes('"path"');
+const PLACES = [HOME, DATA_DIR].flatMap((p) => [p, p.replaceAll('\\', '/'), p.replaceAll('\\', '\\\\')]); // on a PC a path is written three ways
+const local = (text) => PLACES.some((p) => text.includes(p)) || text.includes('"path"');
 const empty = (v) => v === null || v === undefined || v === '' || v === false || (typeof v === 'object' && !Object.keys(v).length);
 
 // The same value whatever order its keys are in (the cloud keeps its own order).
