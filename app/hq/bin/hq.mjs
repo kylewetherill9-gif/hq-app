@@ -175,6 +175,9 @@ const run = {
     const items = await call('/api/items');
     const q = items.filter((i) => ['approved', 'scheduled'].includes(i.stage) && i.meta?.cook?.status === 'waiting')
       .sort((a, b) => (a.scheduled_at || '').localeCompare(b.scheduled_at || ''));
+    // A shared space posts from one computer only: what another one sends isn't listed here.
+    const cloud = await call('/api/cloud');
+    for (const s of cloud.spaces.filter((x) => !x.postsHere)) for (let n = q.length - 1; n >= 0; n--) if (q[n].client === s.slug) q.splice(n, 1);
     if (!q.length) return console.log('Nothing waiting for Cook.');
     // Which accounts go through Cook and which the owner posts himself (settings.accounts). Read without `call` so an
     // HQ that hasn't been restarted since the planner arrived still lists its queue.
