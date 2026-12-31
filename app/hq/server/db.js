@@ -215,6 +215,7 @@ export function restoreItem(id) {
   if (!t) { const e = new Error('It’s no longer in Recently deleted.'); e.status = 404; throw e; }
   if (db.prepare('SELECT 1 FROM items WHERE id = ?').get(id)) { const e = new Error('A post with the same id is already back.'); e.status = 409; throw e; }
   const row = JSON.parse(t.row);
+  guard.create?.(row);
   const cols = itemCols().filter((c) => c in row);
   db.exec('BEGIN');
   try {
