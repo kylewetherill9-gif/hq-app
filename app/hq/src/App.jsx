@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import UpdatePop from './components/UpdatePop.jsx';
 import { SideBar, TopBar, NetNote, TabBar, CommandK, NewItem } from './components/Shell.jsx';
 import ItemSheet from './components/ItemSheet.jsx';
 import PostViewer from './components/PostViewer.jsx';
@@ -271,6 +272,7 @@ export default function App() {
             : <div className="enter" key={route}><View {...props} /></div>}
           </Suspense></Safe>
         </main>
+        <UpdatePop here={onSettings && routeId === 'update'} />
         <TabBar route={navRoute} routeId={routeId} dash={dash} clients={clients} onNew={onNew} />
       </div>
       {route === 'review' && rvId && !viewId && !itemId && <Safe over at={rvId} onClose={() => { location.hash = '#/today'; }}><PostViewer id={rvId} ids={rvList || []} review onGo={setRvId} onClose={() => { location.hash = '#/today'; }} onEdit={(id) => setItemId(id)} onApproved={onReviewApproved} /></Safe>}

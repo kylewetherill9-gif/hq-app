@@ -28,7 +28,7 @@ export default function Updates() {
           <div className="up-now">
             <span className={`up-ic ${next || running ? 'new' : ''}`}><Icon name={running ? 'Loader' : next ? 'Download' : 'CircleCheck'} size={22} className={running ? 'spin' : ''} /></span>
             <div className="set-l">
-              <b>{running ? 'Updating' : next ? `${appName()} ${next.version} is ready` : `${appName()} is up to date`}</b>
+              <b>{running ? 'Updating' : next ? `${appName()} ${next.version} for ${s.system} is ready` : `${appName()} is up to date`}</b>
               <span>{running ? `${s.step || 'Starting'}. This takes a few minutes. ${appName()} closes and opens again by itself.`
                 : next ? `You have ${s.version}. Your posts, clients and settings stay as they are.`
                   : `Version ${s.version}${s.checkedAt ? `, checked ${since(s.checkedAt)}` : ''}`}</span>
@@ -44,7 +44,7 @@ export default function Updates() {
         {s.lookError && !running && <p className="up-say">Couldn’t look for a new version: {s.lookError}</p>}
         {s.done && !next && !running && <p className="up-say good">Updated {since(s.done.at)}.</p>}
         {s.done?.clashed?.length > 0 && <div className="up-say warn">
-          <b>You had changed parts of {appName()} that this version changes too.</b> The new version’s are in place in {s.done.clashed.join(', ')}. Your own changes are kept in a file, so Claude can put them back.
+          <b>You had changed parts of {appName()} that this version changes too.</b> Where both changed the same lines, the new version’s are in place ({s.done.clashed.join(', ')}). Your own are kept in a file, so Claude can put them back.
           {patch && <CopyBtn className="btn sm" get={`My HQ was updated and some of my own changes to its code were set aside in ${patch}. Look at that file, put my changes back so they work with the new version, then run hq restart.`}>Copy a message for Claude</CopyBtn>}
         </div>}
         {next && next.releases.map((r) => <div className="up-rel" key={r.version}><b>{r.title}</b><span>{r.version} · {day(r.date)}</span><Notes r={r} /></div>)}

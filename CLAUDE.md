@@ -26,7 +26,7 @@
 On by default: **Home**, **Scripts** (talking-video scripts), **Inbox** (Instagram DMs and comments), **Trending** (`#/swipe`: the best posts in their niche), **Pipeline**, **Planner**, **Insights**, plus one tab per client or brand. Others can be switched on in `hq.config.json` → `features`: `edits` (only with the Edits app). Then `hq restart`.
 
 ## Software Update
-New versions arrive through git: HQ looks at this repo's branch every 3 hours and shows them in Settings → Software Update (`hq update-app` does the same from here, `--check` only looks). The owner's posts, config and own code changes stay. Code changes that clash with a new version are kept in `app/hq/data/`, never thrown away.
+New versions arrive through git: HQ looks at this repo's branch every 3 hours and when it is opened, and shows them in a pop-up at the bottom left and in Settings → Software Update (`hq update-app` does the same from here, `--check` only looks). The owner's posts, config and own code changes stay. Where the same lines of code changed on both sides, the new version's go in and the owner's are kept in `app/hq/data/`, never thrown away.
 
 **Only for the person who sends HQ out:** commits on `main` don't reach anyone until they are shipped. "Ship this update" means: `node app/hq/bin/ship.mjs --title "…" --note "…" --dry`, show them the notes, and run it without `--dry` only after they say yes. It reaches everyone who has HQ, on Mac and Windows.
 

@@ -41,6 +41,11 @@ function windows() {
   console.log('✓ PCs get it');
 }
 
+// Someone's own HQ (another repo, often private) must never go out to everyone: only a copy of the repo that ships may.
+const name = (u) => u.replace(/\.git$/, '').replace(/\/+$/, '').split(/[/:]/).slice(-2).join('/').toLowerCase();
+let origin = ''; try { origin = out('git', ['remote', 'get-url', 'origin']); } catch {}
+if (name(origin) !== name(FEED)) stop(`This copy of HQ comes from ${origin ? name(origin) : 'nowhere on GitHub'}, not ${name(FEED)}, so it can’t send versions out. Ship from a copy of ${name(FEED)}.`);
+
 if (has('windows')) { windows(); process.exit(0); }
 const notes = all('note'), title = all('title')[0];
 if (!title || !notes.length) stop('Say what’s new: --title "…" --note "…" (one --note per change, in plain words)');
