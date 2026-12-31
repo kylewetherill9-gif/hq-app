@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon, StageChip, Actor, useToast, CopyBtn, Roll } from './ui.jsx';
 import { isVideo, kindOf, mediaOnly, sendFile } from '../lib/upload.js';
 import { KINDS, STAGES } from '../lib/meta.js';
-import { api, fmt, ago } from '../lib/api.js';
+import { api, useLive, fmt, ago } from '../lib/api.js';
 import { appName, clientsLabel, houseSlug, on as featureOn } from '../lib/config.js';
 import { spaces, spaceLabel } from './SpaceSwitch.jsx';
 import { canOffer } from './Alerts.jsx';
@@ -47,6 +47,7 @@ export function SideBar({ route, routeId, dash, clients, open, setOpen, theme, s
   const wrap = useRef();
   useClickAway(wrap, () => setMenu(false));
   const inbox = (dash?.needs?.comments || 0) + (dash?.needs?.dms || 0);
+  const update = useLive('/api/update').data?.latest; // a dot on the gear when a new version is ready
   const p = dash?.profile;
   const list = [...(clients || [])].sort((x, y) => (y.house ? 1 : 0) - (x.house ? 1 : 0) || x.name.localeCompare(y.name));
   const house = list.filter((c) => c.house); const others = list.filter((c) => !c.house && c.status !== 'prospect');
@@ -96,13 +97,15 @@ export function SideBar({ route, routeId, dash, clients, open, setOpen, theme, s
           <span className="sav">{p?.profile_picture_url ? <img src={p.profile_picture_url} alt="" /> : <Logo size={14} />}</span>
           <span className="snm"><b className="ellip">@{p?.username || dash?.settings?.handle || 'not connected'}</b><i>{dash?.connected ? `${fmt(p?.followers_count)} followers` : 'Not connected'}</i></span>
         </button>
-        <a href="#/settings" className={`ibtn sm sgear ${['settings', 'library', 'connect'].includes(route) ? 'on' : ''}`} title={`Settings  ${keys('⌘,')}`} aria-label="Settings"
-          aria-current={route === 'settings' ? 'page' : undefined}><Icon name="Settings" size={18} /></a>
+        <a href="#/settings" className={`ibtn sm sgear ${['settings', 'library', 'connect'].includes(route) ? 'on' : ''}`} title={update ? `Settings: version ${update.version} is ready` : `Settings  ${keys('⌘,')}`} aria-label={update ? 'Settings, a new version is ready' : 'Settings'}
+          aria-current={route === 'settings' ? 'page' : undefined}><Icon name="Settings" size={18} />{update && <span className="sgear-new" />}</a>
         {menu && (
           <div className="menu up" role="menu">
             <a href="#/settings" role="menuitem" onClick={() => setMenu(false)}><Icon name="Settings" size={16} />Settings<span className="meta">{keys('⌘,')}</span></a>
             <a href="#/settings/accounts" role="menuitem" onClick={() => setMenu(false)}><Icon name="Instagram" size={16} />Accounts and Instagram</a>
             <a href="#/settings/clients" role="menuitem" onClick={() => setMenu(false)}><Icon name="UserPlus" size={16} />Add a space</a>
+            <a href="#/settings/sharing" role="menuitem" onClick={() => setMenu(false)}><Icon name="Users" size={16} />Account and sharing</a>
+            <a href="#/settings/update" role="menuitem" onClick={() => setMenu(false)}><Icon name="Download" size={16} />Software Update{update && <span className="meta">{update.version}</span>}</a>
             <div className="sep" />
             <button role="menuitem" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><Icon name={theme === 'dark' ? 'Sun' : 'Moon'} size={16} />{theme === 'dark' ? 'Light theme' : 'Dark theme'}</button>
           </div>
@@ -306,6 +309,8 @@ export function CommandK({ open, onClose, items = [], clients = [], onOpenItem, 
       go('settings/accounts', 'Accounts and Instagram', 'Instagram'),
       go('settings/clients', 'Add a space', 'UserPlus'),
       go('settings/planner', 'Posting slots and dates', 'CalendarClock'),
+      go('settings/sharing', 'Account and sharing', 'Users'),
+      go('settings/update', 'Software Update', 'Download'),
       go('settings/captions', 'Saved hashtags and signatures', 'Hash'),
       { sec: 'Do', label: 'Sync Instagram now', icon: 'RefreshCw', run: () => api('/api/sync', { method: 'POST' }).then(() => toast('Syncing Instagram'), (e) => toast(e.message, 'err')) },
       { sec: 'Do', label: 'Check Drive for new posts', icon: 'FolderSync', run: () => api('/api/library/scan', { method: 'POST' }).then((r) => toast(`Drive checked: ${r.added} new`), (e) => toast(e.message, 'err')) },

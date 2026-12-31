@@ -8,6 +8,7 @@ import * as IG from './instagram.js';
 import { prepare, cleanPrepared } from './media.js';
 import { host, unhost } from './mediahost.js';
 import { syncMediaOne } from './sync.js';
+import { postsHere } from './shared.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const running = new Set();
@@ -28,6 +29,7 @@ export async function publishItem(id, actor = 'owner') {
   if (running.has(id)) return;
   const item = getItem(id);
   if (!item) throw new Error('Item not found');
+  if (!postsHere(item.client)) throw new Error('Another computer posts for this shared space');
   const acct = item.client || IG.HOUSE;
   if (!IG.connected(acct)) throw new Error(acct === IG.HOUSE ? 'Connect Instagram first' : `Connect ${acct}'s Instagram first`);
   if (!['approved', 'scheduled', 'failed'].includes(item.stage) && actor !== 'owner') throw new Error('Not approved by the owner');
@@ -105,7 +107,7 @@ export async function publishItem(id, actor = 'owner') {
 export function startScheduler() {
   setInterval(() => {
     // Only items the owner scheduled (stage 'scheduled'), whose own account is connected.
-    const due = listItems().filter((i) => i.meta?.via === 'instagram' && i.stage === 'scheduled' && i.scheduled_at && Date.parse(i.scheduled_at) <= Date.now() && IG.connected(i.client));
+    const due = listItems().filter((i) => postsHere(i.client) && i.meta?.via === 'instagram' && i.stage === 'scheduled' && i.scheduled_at && Date.parse(i.scheduled_at) <= Date.now() && IG.connected(i.client));
     for (const i of due) publishItem(i.id, 'scheduler').catch((e) => log('system', 'failed', e.message, i.id));
   }, 30e3);
 }

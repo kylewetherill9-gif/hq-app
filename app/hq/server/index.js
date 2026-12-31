@@ -23,6 +23,9 @@ import * as Cook from './cook.js';
 import * as Push from './push.js';
 import { backupNow, backupStatus, revealBackups, startBackups } from './backup.js';
 import { syncAll, startSync } from './sync.js';
+import * as Cloud from './cloud.js';
+import { isShared, postsHere, spaceRow, can } from './shared.js';
+import { version, updateStatus, lookForUpdate, startUpdate, setAuto, startUpdates } from './update.js';
 import * as Inbox from './inbox.js';
 import * as FB from './facebook.js';
 import * as YT from './youtube.js';
@@ -72,6 +75,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const pageFiles = () => (fs.readFileSync(path.join(DIST, 'index.html'), 'utf8').match(/<(script|link)[^>]*>/g) || []).filter((t) => /<script|rel="stylesheet"/.test(t)).map((t) => t.match(/(?:src|href)="(\/assets\/[^"]+)"/)?.[1]).filter(Boolean).sort().join();
 
 // ---------- helpers ----------
+let windows = 0; // HQ windows open right now (their live lines)
 const send = (res, code, body) => {
   const head = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, text = JSON.stringify(body) ?? 'null', req = res.req;
   if (code === 200 && req?.method === 'GET') {
@@ -257,7 +261,7 @@ const on = (method, pattern, fn) => routes.push({ method, re: new RegExp('^' + p
 
 on('GET', '/api/dashboard', () => dashboard());
 // The app's name, your own account, the label for clients and which screens are on (hq.config.json; no secrets).
-on('GET', '/api/config', () => ({ ...publicConfig(), siteCheck: fs.existsSync(path.join(REPO_ROOT, 'scripts', 'listings-check.py')) }));
+on('GET', '/api/config', () => ({ ...publicConfig(), version: version(), siteCheck: fs.existsSync(path.join(REPO_ROOT, 'scripts', 'listings-check.py')) }));
 // Every file of the build, for a phone to keep (it opens HQ with no connection).
 on('GET', '/api/shell', () => ({ files: fs.readdirSync(path.join(DIST, 'assets')).map((f) => `/assets/${f}`) }));
 // A screen that broke in the app (components/ui.jsx Safe): one line in the log, at most 30 an hour.
@@ -1133,16 +1137,22 @@ on('POST', '/api/items/:id/publish', async ({ id }, req) => {
   const item = getItem(id); // the checks took a moment: a second press, or an edit, may have landed meanwhile
   if (changedSince(item, b.seen)) return { error: CHANGED, changed: true };
   if (red.length) return { error: `Fix first: ${red.map((c) => c.label).join(' · ')}` };
-  if (postsByHand(item.client)) return { error: `${parseProfile(item.client)?.name || 'This space'} isn’t in Cook, so you post it by hand. Connect its accounts in Cook, then pick them in Settings → Accounts → Cook.` };
+  const shared = isShared(item.client), here = postsHere(item.client);
+  if (!shared && !here) return { error: 'This space is shared. Sign in first (Settings → Account and sharing), so its posts don’t go out twice.' };
+  if (shared && !can(spaceRow(item.client).role, 'manager')) return { error: 'Only the owner or a manager of this shared space can schedule posts.' };
+  if (shared && !spaceRow(item.client).posting_device) return { error: 'No computer posts for this shared space yet. Its owner picks one in Settings → Account and sharing.' };
+  if (here && postsByHand(item.client)) return { error: `${parseProfile(item.client)?.name || 'This space'} isn’t in Cook, so you post it by hand. Connect its accounts in Cook, then pick them in Settings → Accounts → Cook.` };
   const at = b.at || new Date().toISOString();
   // Whatever stage the card shows now, once Cook has it, sending again would post it twice.
   if (['sending', 'sent', 'approve'].includes(item.meta?.cook?.status) && !item.meta.cook.back) return { error: 'It’s already in Cook: change or cancel it there' };
-  const direct = Cook.hasKey();
+  // A shared space: the computer that posts for it takes the post in the cloud first, then sends it (cloud.js sendWaiting).
+  const direct = !shared && Cook.hasKey();
   const meta = { ...(item.meta || {}), via: 'cook', cook: { status: direct ? 'sending' : 'waiting', now: !b.at, asked: new Date().toISOString() }, approvedCaptions: { at: new Date().toISOString(), h: captionStamp(item.captions) } };
   updateItem(id, { stage: 'scheduled', scheduled_at: at, error: null, meta });
   const when = new Date(at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const how = direct ? 'HQ is sending it to Cook' : 'waiting for Claude to send it to Cook';
+  const how = shared ? `goes out from ${here ? 'this computer' : spaceRow(item.client).posting_name}` : direct ? 'HQ is sending it to Cook' : 'waiting for Claude to send it to Cook';
   log('owner', 'scheduled', b.at ? `Approved + scheduled “${item.title}” for ${when} · ${how}` : `Approved “${item.title}” to post now · ${how}`, id);
+  if (shared) Cloud.kick();
   if (direct) Cook.send(id, { coverFile: async (it) => (await postCover(it))?.file || null }).catch(() => {});
   return getItem(id);
 });
@@ -1421,6 +1431,34 @@ on('POST', '/api/connect/google/disconnect', async () => {
   return r;
 });
 // Backups (server/backup.js): a daily copy of hq.db and the config files in data/backups, newest 14 kept.
+// Software Update (server/update.js). Only the owner's screen or `hq update` starts one.
+on('GET', '/api/update', () => updateStatus());
+on('POST', '/api/update/check', async () => { await lookForUpdate(); return updateStatus(); });
+on('POST', '/api/update', (_, req) => startUpdate(req.headers['x-hq-ui'] === 'owner' ? 'owner' : 'claude'));
+on('PATCH', '/api/update', async (_, req) => setAuto((await readJson(req)).auto));
+
+// Logins and shared spaces (server/cloud.js). Reading is open to `hq`; everything that changes who's in is the owner's, from the app.
+const mineOnly = (fn) => async (g, req) => (req.headers['x-hq-ui'] !== 'owner' ? { error: 'Only from the HQ app, by the owner.' } : fn(g, req.method === 'GET' ? {} : await readJson(req)));
+on('GET', '/api/cloud', () => Cloud.status());
+on('POST', '/api/cloud/signin', mineOnly((_, b) => Cloud.signIn(b)));
+on('POST', '/api/cloud/signup', mineOnly((_, b) => Cloud.signUp(b)));
+on('POST', '/api/cloud/newpassword', mineOnly((_, b) => Cloud.newPassword(b)));
+on('POST', '/api/cloud/signout', mineOnly((_, b) => Cloud.signOut(b)));
+on('POST', '/api/cloud/name', mineOnly((_, b) => Cloud.setName(b.name)));
+on('POST', '/api/cloud/sync', async () => { await Cloud.cycle(); return Cloud.status(); });
+on('POST', '/api/cloud/join', mineOnly((_, b) => Cloud.join(b.code)));
+on('GET', '/api/cloud/admin', mineOnly(() => Cloud.admin()));
+on('POST', '/api/cloud/admin/code', mineOnly((_, b) => Cloud.accountCode(b)));
+on('POST', '/api/cloud/admin/reset', mineOnly((_, b) => Cloud.resetCode(b.person)));
+on('DELETE', '/api/cloud/codes/:code', mineOnly((g) => Cloud.cancelCode(g.code)));
+on('POST', '/api/cloud/spaces/:slug/share', mineOnly((g) => Cloud.share(g.slug)));
+on('POST', '/api/cloud/spaces/:slug/unshare', mineOnly((g) => Cloud.unshare(g.slug)));
+on('POST', '/api/cloud/spaces/:slug/posting', mineOnly((g) => Cloud.postFromHere(g.slug)));
+on('GET', '/api/cloud/spaces/:slug/people', mineOnly((g) => Cloud.people(g.slug)));
+on('POST', '/api/cloud/spaces/:slug/invite', mineOnly((g, b) => Cloud.invite(g.slug, b)));
+on('POST', '/api/cloud/spaces/:slug/role', mineOnly((g, b) => Cloud.setRole(g.slug, b)));
+on('POST', '/api/cloud/spaces/:slug/remove', mineOnly((g, b) => Cloud.remove(g.slug, b)));
+
 on('GET', '/api/backups', () => backupStatus());
 on('POST', '/api/backups', async (_, req) => {
   if (req.headers['x-hq-ui'] !== 'owner') return { error: 'Only from the HQ app, by the owner.' };
@@ -1503,9 +1541,9 @@ const server = http.createServer(async (req, res) => {
       // Tell the window which UI build is live; after a rebuild + restart it sees a new one and reloads itself.
       try { res.write(`data: ${JSON.stringify({ what: 'hello', build: String(fs.statSync(path.join(DIST, 'index.html')).mtimeMs), files: pageFiles() })}\n\n`); } catch {}
       const fn = (what) => res.write(`data: ${JSON.stringify({ what, at: now() })}\n\n`);
-      bus.on('change', fn);
+      bus.on('change', fn); windows++;
       const ping = setInterval(() => res.write(': ping\n\n'), 25e3);
-      req.on('close', () => { bus.off('change', fn); clearInterval(ping); });
+      req.on('close', () => { bus.off('change', fn); windows--; clearInterval(ping); });
       return;
     }
     if (p === '/auth/instagram/start') {
@@ -1682,11 +1720,12 @@ if (process.send) process.on('disconnect', () => process.exit(0)); // on a PC wi
 server.requestTimeout = 0; // a long take over a slow connection takes more than Node's 5 minutes; only this Mac and the tailnet can reach HQ
 server.listen(PORT, '127.0.0.1', async () => {
   console.log(`${CONFIG.appName} → http://localhost:${PORT}`);
+  if (process.env.HQ_TRIAL) return; // the updater's trial start (scripts/update.mjs): it only has to answer
   setSetting('server_started', now());
   // Recover anything stuck mid-publish from a previous run.
-  for (const i of listItems().filter((x) => x.stage === 'publishing')) updateItem(i.id, { stage: 'failed', error: 'HQ restarted while publishing. Check Instagram before retrying.' });
+  for (const i of listItems().filter((x) => x.stage === 'publishing' && postsHere(x.client))) updateItem(i.id, { stage: 'failed', error: 'HQ restarted while publishing. Check Instagram before retrying.' });
   // A send to Cook runs in the background; if HQ stopped mid-send, the card would say "Sending to Cook" forever.
-  for (const i of listItems().filter((x) => x.meta?.cook?.status === 'sending')) {
+  for (const i of listItems().filter((x) => x.meta?.cook?.status === 'sending' && postsHere(x.client))) {
     updateItem(i.id, { stage: 'failed', error: 'HQ restarted while sending this to Cook. Check Cook before you schedule it again.', meta: { ...i.meta, cook: { ...i.meta.cook, status: 'failed', error: 'HQ restarted while sending' } } });
     log('system', 'failed', `HQ restarted while sending “${i.title}” to Cook: check Cook, then schedule it again`, i.id);
   }
@@ -1708,6 +1747,8 @@ server.listen(PORT, '127.0.0.1', async () => {
   setInterval(() => Inbox.runAutoRules().catch((e) => console.error('auto-replies', e.message)), 60e3);
   setTimeout(() => Inbox.snapshotAccount().catch(() => {}), 30e3);
   setInterval(() => Inbox.snapshotAccount().catch(() => {}), 6 * 3600e3);
+  startUpdates(() => windows);
+  Cloud.start({ windows: () => windows, cover: async (it) => (await postCover(it))?.file || null });
   startBackups((e) => { if (e) { console.error('backup', e.message); log('system', 'failed', `Daily backup failed: ${e.message}`); } });
   // Recently deleted: posts older than TRASH_DAYS go for good (with HQ's own copies of their files).
   const purge = () => { trimCovers().catch(() => {}); try { const g = purgeOldTrash(); if (g.length) log('system', 'deleted', `Cleared ${g.length} post${g.length === 1 ? '' : 's'} deleted over ${TRASH_DAYS} days ago`); } catch (e) { console.error('trash', e.message); } };
