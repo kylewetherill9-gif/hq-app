@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.2.0",
+    "date": "2026-12-31",
+    "title": "Software Update pop-up",
+    "notes": [
+      "When a new version is out, a pop-up at the bottom left says so when you open HQ. Press Update now, or Later.",
+      "Software Update is now second in Settings.",
+      "If you changed HQ’s own code, an update keeps your changes and only replaces the exact lines that clash.",
+      "In a shared space, only the computer that posts for it gets “Time to post” alerts, and only people who may approve posts can restore an approved one."
+    ]
+  },
+  {
     "version": "1.1.0",
     "date": "2026-12-27",
     "title": "Software Update, logins and shared spaces",
