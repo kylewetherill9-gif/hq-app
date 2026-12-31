@@ -5,7 +5,8 @@
 //   4. a trial start of the new server on an empty database   5. the restart, and does it answer?
 // Your posts, settings, logins and spaces live outside git, so an update never writes to them. If you (or Claude) changed
 // HQ's own code: changes that fit stay; where both changed the same lines, your version of clients/ and swipe/ wins and
-// the new version wins in HQ's code, with your lines saved in data/update/<version>/your-changes.patch.
+// the new version wins in HQ's code, for those lines only: the rest of your changes in that file stay. Everything you had
+// changed is also saved in data/update/<version>/your-changes.patch.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from '../server/platform.js';
@@ -78,13 +79,30 @@ async function restart() {
   await (WIN ? run(process.execPath, [file]) : run('/bin/bash', [path.join(ROOT, 'bin/restart.sh')]));
 }
 
-// Files both sides changed: yours stay yours, HQ's code takes the new version (your lines are kept in the patch).
+// A file of HQ's code both sides changed: the new version's lines where they clash, yours everywhere else. False when there
+// is nothing to mix (one side deleted it, both added it, a picture) or it must be the new version's as a whole.
+const WHOLE = /(^|\/)(releases|package-lock)\.json$/;
+async function mix(f, theNew) {
+  if (WHOLE.test(f)) return false;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hq-mix-'));
+  try {
+    const [base, ours, theirs] = [1, 2, 3].map((n) => path.join(dir, String(n)));
+    for (const [n, to] of [[1, base], [2, ours], [3, theirs]]) fs.writeFileSync(to, await git(['show', `:${n}:${f}`]));
+    const text = await git(['merge-file', '-p', `--${theNew}`, ours, base, theirs]);
+    await git(['checkout', `--${theNew}`, '--', f]); // the file as git writes it here, so it keeps its mode
+    fs.writeFileSync(path.join(REPO, f), text);
+    await git(['add', '--', f]);
+    return true;
+  } catch { return false; } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+// Files both sides changed: yours stay yours, HQ's code takes the new version's lines (yours are kept in the patch).
 // During a merge the new version is "theirs"; when your unsaved changes go back on top of it, it is "ours".
 async function settle(theNew) {
   const files = [...new Set(lines(await git(['diff', '--name-only', '--diff-filter=U', '-z'])))];
   const mine = theNew === 'theirs' ? 'ours' : 'theirs';
   for (const f of files) {
     const side = YOURS.test(f) ? mine : theNew;
+    if (side === theNew && await mix(f, theNew)) continue;
     try { await git(['checkout', `--${side}`, '--', f]); await git(['add', '--', f]); } catch { await git(['rm', '-f', '-q', '--ignore-unmatch', '--', f]); }
   }
   return files;
@@ -191,7 +209,7 @@ async function update() {
   if (stash) await dropStash();
   for (const d of [OLD, NEXT]) fs.rmSync(d, { recursive: true, force: true });
   writeState({ status: 'done', step: null, latest: null, doneAt: new Date().toISOString(), clashed, patch: clashed.length ? path.join(keep, 'your-changes.patch') : null });
-  console.log(`✓ HQ ${version} is on${clashed.length ? `\n! You had changed the same lines in ${clashed.join(', ')}. The new version is in place; your lines are in ${path.join(keep, 'your-changes.patch')}` : ''}`);
+  console.log(`✓ HQ ${version} is on${clashed.length ? `\n! You had changed the same lines in ${clashed.join(', ')}. The new version’s are in place for those; your lines are in ${path.join(keep, 'your-changes.patch')}` : ''}`);
 }
 
 // Only one at a time. One that died (the computer went off) doesn't block the next.

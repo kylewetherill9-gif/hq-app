@@ -99,6 +99,32 @@ test('the same lines changed on both sides: the new version runs and your lines 
   c.stop.kill();
 });
 
+test('only the lines that clash take the new version: the rest of your changes in that file stay', async () => {
+  const file = 'app/hq/server/plan.js', first = '// The top line, changed in the new version\n';
+  const swap = (dir, top, end) => { const l = get(dir, file).split('\n'); l[0] = top.trim(); put(dir, file, `${l.join('\n')}${end}`); };
+  const c = await copy('mixed', (s) => swap(s, first, ''));
+  swap(c.dir, '// My top line', '\nexport const myRule = 1;\n');
+  git(c.dir, 'commit', '-qam', 'my change');
+  const r = await c.update();
+  assert.equal(r.code, 0, r.said);
+  assert.ok(get(c.dir, file).startsWith(first));
+  assert.match(get(c.dir, file), /export const myRule = 1;/);
+  assert.doesNotMatch(get(c.dir, file), /<<<<<<<|My top line/);
+  assert.deepEqual(r.state.clashed, [file]);
+  assert.match(fs.readFileSync(r.state.patch, 'utf8'), /\+\/\/ My top line/);
+  c.stop.kill();
+});
+
+test('a new version can’t be sent out from someone’s own HQ', () => {
+  const dir = path.join(TMP, 'private');
+  git(TMP, 'clone', '-q', shop, dir);
+  git(dir, 'remote', 'set-url', 'origin', 'https://github.com/someone/their-hq.git');
+  const r = cp.spawnSync(process.execPath, ['app/hq/bin/ship.mjs', '--title', 'x', '--note', 'y', '--dry'], { cwd: dir, encoding: 'utf8', env: { ...process.env, HQ_UPDATE_REPO: '' } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /can’t send versions out/);
+  assert.equal(git(dir, 'status', '--porcelain'), '');
+});
+
 for (const [name, what, change] of [
   ['nobuild', 'a version that doesn’t build', (s) => fs.appendFileSync(path.join(s, 'app/hq/src/main.jsx'), '\nconst = ;\n')],
   ['nostart', 'a version whose server doesn’t start', (s) => fs.appendFileSync(path.join(s, 'app/hq/server/plan.js'), "\nthrow new Error('broken on purpose');\n")],

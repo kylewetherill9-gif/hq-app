@@ -17,7 +17,7 @@ export function updateStatus() {
   const cut = s.status === 'running' && s.pid && !alive(s.pid);
   const latest = s.latest && newer(s.latest.version, VERSION) ? s.latest : null;
   return {
-    version: VERSION, latest, history: HISTORY.slice(0, 10), clone: isClone(), auto: !!getSetting('auto_update'),
+    version: VERSION, system: process.platform === 'win32' ? 'Windows' : 'Mac', latest, history: HISTORY.slice(0, 10), clone: isClone(), auto: !!getSetting('auto_update'),
     checkedAt: s.checkedAt || null, looking: !!looking, lookError,
     status: cut ? 'failed' : s.status || 'idle', step: cut ? null : s.step || null,
     failure: cut ? 'The update was cut off. Press Update now to try again.' : s.status === 'failed' ? s.error : null,

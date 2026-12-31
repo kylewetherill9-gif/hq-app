@@ -19,13 +19,13 @@ import { FILES } from '../lib/keys.js';
 // except adding a client (POST /api/clients: a clients/<slug>/ folder from clients/_template/).
 export const SECTIONS = [
   { id: 'general', label: 'General', icon: 'Settings', sub: 'Theme, phone alerts and posting time' },
+  { id: 'update', label: 'Software Update', icon: 'Download', sub: 'New versions, and what changed' },
   { id: 'accounts', label: 'Accounts', icon: 'Link', sub: 'Each space’s logins. Green works, red needs a step' },
   { id: 'clients', get label() { return clientsLabel(); }, icon: 'Building2', sub: 'Your brands and clients' },
   { id: 'planner', label: 'Planner', icon: 'CalendarDays', sub: 'Posting times, your own dates and evergreen posts' },
   { id: 'captions', label: 'Captions', icon: 'Hash', sub: 'Saved hashtags, signatures and link tracking' },
   { id: 'sharing', label: 'Account and sharing', icon: 'Users', sub: 'Your login, and spaces you work on with others' },
   { id: 'data', label: 'Data', icon: 'DatabaseBackup', sub: 'Recently deleted posts, backups and disk space' },
-  { id: 'update', label: 'Software Update', icon: 'Download', sub: 'New versions, and what changed' },
 ];
 
 const Dot = ({ id, isNew }) => (id === 'update' && isNew ? <span className="set-new" title="A new version is ready" aria-label="A new version is ready">1</span> : null);

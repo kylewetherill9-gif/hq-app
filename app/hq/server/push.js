@@ -8,6 +8,7 @@ import path from './platform.js';
 import { DATA_DIR } from './env.js';
 import { bus, db, getItem, listItems } from './db.js';
 import { onBench } from './bench.js';
+import { postsHere } from './shared.js';
 import { needsFilming } from '../src/lib/cut.js';
 
 const FILE = path.join(DATA_DIR, 'push.json');
@@ -141,10 +142,11 @@ export function morningNote(at = new Date()) {
   return { title: 'Today', body: lines.slice(0, 4).join('\n'), url: film ? '/#/planner?view=film' : '/#/today', tag: `morning-${today}` };
 }
 // A space that isn't in Cook posts by hand: at its time, the phone says so and opens the post with its files and captions.
+// In a shared space only the computer that posts for it does, so two people don't both post it.
 export function handDue(byHand, at = new Date()) {
   const told = load().told || {}, t = at.getTime();
   return listItems().filter((i) => i.stage === 'approved' && i.scheduled_at && !/^ZZ /.test(i.title) && t >= Date.parse(i.scheduled_at) && t - Date.parse(i.scheduled_at) < 45 * 60e3
-    && told[i.id] !== i.scheduled_at && !Object.keys(i.meta?.handPosts || {}).length && byHand(i.client));
+    && told[i.id] !== i.scheduled_at && !Object.keys(i.meta?.handPosts || {}).length && byHand(i.client) && postsHere(i.client));
 }
 async function yours(byHand) {
   const s = load();
